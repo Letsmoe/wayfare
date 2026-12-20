@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
 
 /** Builds the core once per process and keeps it for the activity and the service. */
 class WayfareApplication : Application() {
@@ -50,13 +51,25 @@ class WayfareApplication : Application() {
                 services = AndroidDeviceServices(this, location, TimerAlarms(this)) { visibleActivities > 0 },
                 scripts = ScriptHostFactory { LuaScriptHost() },
                 transport = KtorRelayTransport(createRelayHttpClient()),
-                geoData = OverpassGeoData(HttpClient(OkHttp)),
+                geoData = OverpassGeoData(overpassClient()),
             )
         scope.launch {
             core.load()
             ready.complete(core)
         }
     }
+
+    /** Overpass answers big queries slowly (30 s and more); OkHttp's default 10 s would cut them off. */
+    private fun overpassClient(): HttpClient =
+        HttpClient(OkHttp) {
+            engine {
+                config {
+                    connectTimeout(20, TimeUnit.SECONDS)
+                    readTimeout(150, TimeUnit.SECONDS)
+                    callTimeout(180, TimeUnit.SECONDS)
+                }
+            }
+        }
 
     /** Opens every unfinished game so it syncs; called by the service and at app start. */
     fun resumeGames() {

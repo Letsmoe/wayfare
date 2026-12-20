@@ -116,7 +116,7 @@ public class OverpassGeoData(
             }
             delay(BACKOFF_MS * (attempt + 1))
         }
-        throw GeoDataException("map data is unavailable right now; try again in a minute", lastError)
+        throw GeoDataException("OpenStreetMap's map servers are busy right now; try again in a minute", lastError)
     }
 
     /** One station often appears as several nodes (one per line); keep one per name nearby. */
@@ -140,9 +140,17 @@ public class OverpassGeoData(
     ) = LatLon((latitude * 1e6).roundToLong(), (longitude * 1e6).roundToLong())
 
     public companion object {
+        /**
+         * Public instances, tried in turn. On 2026-12-20 the main one was often at capacity and
+         * private.coffee answered with errors, while the VK mirror worked (about 30 s per query).
+         */
         public val DEFAULT_ENDPOINTS: List<String> =
-            listOf("https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter")
-        private const val ATTEMPTS = 4
+            listOf(
+                "https://overpass-api.de/api/interpreter",
+                "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+                "https://overpass.private.coffee/api/interpreter",
+            )
+        private const val ATTEMPTS = 6
         private const val BACKOFF_MS = 3_000L
         private const val SIMPLIFY_METERS = 25.0
 
