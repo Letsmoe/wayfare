@@ -178,3 +178,9 @@ events as fallback**
   in the game.
 - Overpass is flaky, so the client retries across two instances.
 - Natural Earth shipping (states) is deferred.
+
+**Map renderer: MapLibre's OpenGL ES runtime**
+
+- maplibre-compose 0.21 needs one runtime per app. Vulkan is its recommendation.
+- OpenGL ES works on every phone friends might bring, including older budget
+  phones with poor Vulkan drivers.
