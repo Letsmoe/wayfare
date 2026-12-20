@@ -1,6 +1,7 @@
 package dev.letsmoe.wayfare.session.geodata
 
 import dev.letsmoe.wayfare.session.GeoData
+import dev.letsmoe.wayfare.session.Place
 import dev.letsmoe.wayfare.session.PlayArea
 import dev.letsmoe.wayfare.session.Region
 import dev.letsmoe.wayfare.session.RegionLevel
@@ -11,8 +12,16 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -40,7 +49,14 @@ public class CatalogGeoData(
     private val json = Json { ignoreUnknownKeys = true }
     private val lock = Mutex()
     private var index: List<Country>? = null
-    private val files = mutableMapOf<String, JsonObject>()
+
+    /**
+     * Files downloaded or being downloaded, so callers asking for the same file share one
+     * download. Downloads run in [downloads], not in the caller, so one caller giving up (the
+     * player changed the area) does not fail the others.
+     */
+    private val files = mutableMapOf<String, Deferred<JsonObject>>()
+    private val downloads = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private data class Layer(
         val kind: String,
@@ -71,17 +87,18 @@ public class CatalogGeoData(
     ): List<Station> {
         val countries = countriesFor(area) ?: return fallback.stations(area, kinds)
         val wanted = kinds.sumOf { it.bit }
-        return countries
-            .flatMap { country ->
-                val layer = country.layers.firstOrNull { it.kind == "stations" } ?: return@flatMap emptyList()
-                layer.tiles.flatMap { file(it.url)["stations"]?.jsonArray.orEmpty() }.mapNotNull { entry ->
+        val layers = countries.mapNotNull { country -> country.layers.firstOrNull { it.kind == "stations" } }
+        val entries = filesOf(layers.flatMap { it.tiles }).flatMap { it["stations"]?.jsonArray.orEmpty() }
+        return withContext(Dispatchers.Default) {
+            entries
+                .mapNotNull { entry ->
                     val fields = entry.jsonArray
                     val position = LatLon(fields[2].jsonPrimitive.long, fields[3].jsonPrimitive.long)
                     val bits = fields[4].jsonPrimitive.int
                     if (bits and wanted == 0 || position !in area) return@mapNotNull null
                     Station(fields[0].jsonPrimitive.content, fields[1].jsonPrimitive.content, position, StationKind.fromBits(bits))
-                }
-            }.sortedBy { it.name }
+                }.sortedBy { it.name }
+        }
     }
 
     override suspend fun regionLevels(area: PlayArea): List<RegionLevel> {
@@ -98,14 +115,24 @@ public class CatalogGeoData(
         level: Int,
     ): List<Region> {
         val countries = countriesFor(area) ?: return fallback.regions(area, level)
-        return countries
-            .flatMap { country ->
-                val layer = country.layers.firstOrNull { it.kind == "regions" && it.level == level } ?: return@flatMap emptyList()
-                layer.tiles
-                    .filter { it.overlaps(area) }
-                    .flatMap { file(it.url)["regions"]?.jsonArray.orEmpty() }
-                    .mapNotNull { regionIn(it.jsonArray, area) }
-            }.sortedBy { it.name }
+        val tiles =
+            countries
+                .mapNotNull { country -> country.layers.firstOrNull { it.kind == "regions" && it.level == level } }
+                .flatMap { layer -> layer.tiles.filter { it.overlaps(area) } }
+        val entries = filesOf(tiles).flatMap { it["regions"]?.jsonArray.orEmpty() }
+        return withContext(Dispatchers.Default) { entries.mapNotNull { regionIn(it.jsonArray, area) }.sortedBy { it.name } }
+    }
+
+    /** Every level at once: each is a separate download, and waiting for them in turn adds up. */
+    override suspend fun placesAt(point: LatLon): List<Place> {
+        val spot = PlayArea.circle(point, SPOT_METERS)
+        countriesFor(spot) ?: return fallback.placesAt(point)
+        return coroutineScope {
+            regionLevels(spot)
+                .map { level -> async { regions(spot, level.level).filter { point in PlayArea(it.rings) }.map { Place(level, it) } } }
+                .awaitAll()
+                .flatten()
+        }
     }
 
     /** A region of a file, if it overlaps [area]: its box overlaps, and a corner of one lies in the other. */
@@ -175,9 +202,23 @@ public class CatalogGeoData(
         }
     }
 
-    private suspend fun file(url: String): JsonObject =
+    /** The files of [tiles], downloaded side by side. */
+    private suspend fun filesOf(tiles: List<Tile>): List<JsonObject> = tiles.map { file(it.url) }.awaitAll()
+
+    private suspend fun file(url: String): Deferred<JsonObject> =
         lock.withLock {
-            files[url] ?: download(url).jsonObject.also { files[url] = it }
+            files[url] ?: downloads
+                .async {
+                    try {
+                        download(url).jsonObject
+                    } catch (
+                        @Suppress("TooGenericExceptionCaught") e: Exception,
+                    ) {
+                        // Forget the failure, so the next attempt downloads again.
+                        lock.withLock { files.remove(url) }
+                        throw e
+                    }
+                }.also { files[url] = it }
         }
 
     private suspend fun download(url: String): JsonElement {
@@ -189,6 +230,8 @@ public class CatalogGeoData(
     }
 
     public companion object {
+        private const val SPOT_METERS = 50L
+
         /** Published by .github/workflows/geodata.yml. */
         public const val DEFAULT_INDEX_URL: String = "https://github.com/Letsmoe/wayfare/releases/download/geodata/index.json"
     }
