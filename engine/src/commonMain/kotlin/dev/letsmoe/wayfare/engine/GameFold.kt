@@ -38,6 +38,12 @@ public class GameFold(
 
     private val outcomeById = HashMap<String, StepResult>()
 
+    /**
+     * Failures that leave no outcome: timers and private reactions whose script failed. The public
+     * state is unaffected by design, but these are bugs in a game script worth surfacing.
+     */
+    public val diagnostics: MutableList<String> = mutableListOf()
+
     /** Number of full or partial replays so far; useful in tests and diagnostics. */
     public var replays: Int = 0
         private set
@@ -81,6 +87,9 @@ public class GameFold(
     public fun nextTimer(): Long? = rules.nextTimer()
 
     public fun publicStateHash(): String = rules.publicStateHash()
+
+    /** The full live state, including this device's private part; for diagnostics and tests. */
+    public fun stateBytes(): ByteArray = rules.snapshot()
 
     public fun view(
         player: String,
@@ -155,9 +164,11 @@ public class GameFold(
             if (due > time) break
             val timerId = rules.nextTimerId()
             val before = rules.snapshot()
-            if (rules.fireTimer(timerId) == StepResult.Accepted) {
+            val result = rules.fireTimer(timerId)
+            if (result == StepResult.Accepted) {
                 reactPrivately(timerId)
             } else {
+                diagnostics += "timer $timerId: $result"
                 rules.restore(before)
                 rules.dropTimer()
             }
@@ -169,7 +180,11 @@ public class GameFold(
     private fun reactPrivately(occurrenceId: String) {
         if (!rules.hasPrivateState()) return
         val before = rules.snapshot()
-        if (rules.reactPrivate(occurrenceId) != StepResult.Accepted) rules.restore(before)
+        val result = rules.reactPrivate(occurrenceId)
+        if (result != StepResult.Accepted) {
+            diagnostics += "private reaction to $occurrenceId: $result"
+            rules.restore(before)
+        }
     }
 
     private fun takeSnapshot(index: Int) {

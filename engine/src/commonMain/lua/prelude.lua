@@ -575,8 +575,10 @@ function host.apply_public(arg)
   return true
 end
 
-local function private_ctx(now, occurrence_id, seed, private)
+local function private_ctx(now, occurrence_id, seed, private, team)
   local ctx = new_ctx(now, occurrence_id, seed)
+  ctx.team = team -- the team whose private state this is: this device's team
+  ctx.me = me
   ctx.game = readonly(state.public.game)
   ctx.timer = { at = ctx.timer.at }
   ctx.finish = nil
@@ -596,13 +598,13 @@ function host.react_private(arg)
   local seed = arg.team_seeds[team]
   if last.kind == "timer" then
     local timer = last.timer
-    local ctx = private_ctx(timer.at, "timer:" .. timer.seq, seed, private)
+    local ctx = private_ctx(timer.at, "timer:" .. timer.seq, seed, private, team)
     ctx.timer_data = timer.data
     call_handler(G.private.on_timer[timer.name], private.data, ctx)
     return true
   end
   local event = last.event
-  local ctx = private_ctx(event.time, event.id, seed, private)
+  local ctx = private_ctx(event.time, event.id, seed, private, team)
   ctx.event = readonly(event)
   ctx.author = event.author
   ctx.args = event.body.args or {}
@@ -624,7 +626,7 @@ function host.apply_team(arg)
   local name = event.body.name
   local spec = G.private.actions[name]
   if spec == nil then reject("unknown team action '" .. tostring(name) .. "'") end
-  local ctx = private_ctx(event.time, event.id, arg.team_seeds[team], private)
+  local ctx = private_ctx(event.time, event.id, arg.team_seeds[team], private, team)
   ctx.event = readonly(event)
   ctx.author = event.author
   ctx.args = event.body.args or {}
