@@ -49,9 +49,14 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
           pip install osmium
       - name: Download the extract
+        # Tries each source in turn, each a few times: Geofabrik sometimes refuses runners' connections.
         run: |
-          url=$(jq -r --arg c "${{ matrix.code }}" '.countries[] | select(.code == $c) | .extract' tools/geodata/countries.json)
-          curl -sSfL -o extract.osm.pbf "$url"
+          for url in $(jq -r --arg c "${{ matrix.code }}" '.countries[] | select(.code == $c) | .extracts[]' tools/geodata/countries.json); do
+            echo "Trying $url"
+            if curl -sSfL --retry 4 --retry-all-errors --retry-delay 30 -o extract.osm.pbf "$url"; then exit 0; fi
+          done
+          echo "No source for the extract worked" >&2
+          exit 1
       - name: Keep only stations, places and boundaries
         # Cuts a multi-GB extract down to what the builder reads, so it fits a runner's memory.
         run: |
