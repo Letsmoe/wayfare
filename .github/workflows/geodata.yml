@@ -49,11 +49,12 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
           pip install osmium
       - name: Download the extract
-        # Tries each source in turn, each a few times: Geofabrik sometimes refuses runners' connections.
+        # Tries each source in turn, each a few times: Geofabrik sometimes refuses runners' connections
+        # or trickles at a few bytes a second, so a download slower than 200 kB/s for a minute is given up.
         run: |
           for url in $(jq -r --arg c "${{ matrix.code }}" '.countries[] | select(.code == $c) | .extracts[]' tools/geodata/countries.json); do
             echo "Trying $url"
-            if curl -sSfL --retry 4 --retry-all-errors --retry-delay 30 -o extract.osm.pbf "$url"; then exit 0; fi
+            if curl -sSfL --retry 2 --retry-all-errors --retry-delay 30 --speed-limit 200000 --speed-time 60 -o extract.osm.pbf "$url"; then exit 0; fi
           done
           echo "No source for the extract worked" >&2
           exit 1
