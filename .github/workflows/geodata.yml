@@ -1,0 +1,74 @@
+# Builds the map data the app downloads (stations, places, region outlines) from OpenStreetMap,
+# once a month and on demand, and publishes it as assets of the "geodata" release. The app reads
+# https://github.com/<owner>/<repo>/releases/download/geodata/index.json first.
+name: Geodata
+
+on:
+  schedule:
+    - cron: "17 3 2 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  countries:
+    runs-on: ubuntu-latest
+    outputs:
+      codes: ${{ steps.list.outputs.codes }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: echo "codes=$(jq -c '[.countries[].code]' tools/geodata/countries.json)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: countries
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        code: ${{ fromJson(needs.countries.outputs.codes) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+          pip install osmium
+      - name: Download the extract
+        run: |
+          url=$(jq -r --arg c "${{ matrix.code }}" '.countries[] | select(.code == $c) | .extract' tools/geodata/countries.json)
+          curl -sSfL -o extract.osm.pbf "$url"
+      - name: Keep only stations, places and boundaries
+        # Cuts a multi-GB extract down to what the builder reads, so it fits a runner's memory.
+        run: |
+          osmium tags-filter extract.osm.pbf \
+            n/railway=station,halt,tram_stop n/place=city,town r/boundary=administrative \
+            -o filtered.osm.pbf
+          rm extract.osm.pbf
+      - name: Build
+        run: python tools/geodata/build.py "${{ matrix.code }}" filtered.osm.pbf out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: geodata-${{ matrix.code }}
+          path: out/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: geodata-*
+          path: out
+          merge-multiple: true
+      - name: Write the index
+        run: python tools/geodata/index.py out "https://github.com/${{ github.repository }}/releases/download/geodata"
+      - name: Publish as the geodata release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view geodata > /dev/null 2>&1 || gh release create geodata --title "Map data" \
+            --notes "Stations, places and region outlines for Wayfare, built monthly from OpenStreetMap. ODbL 1.0, © OpenStreetMap contributors."
+          gh release upload geodata out/*.json.gz out/index.json --clobber

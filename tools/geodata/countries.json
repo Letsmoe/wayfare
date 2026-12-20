@@ -1,0 +1,26 @@
+{
+  "_comment": "Countries the monthly geodata build publishes. region_levels are OSM admin_level values offered as regions, with a label for the app; see https://wiki.openstreetmap.org/wiki/Tag:boundary=administrative",
+  "countries": [
+    {
+      "code": "de",
+      "name": "Germany",
+      "extract": "https://download.geofabrik.de/europe/germany-latest.osm.pbf",
+      "region_levels": {
+        "4": "States",
+        "6": "Districts",
+        "8": "Cities and towns",
+        "9": "City districts"
+      }
+    },
+    {
+      "code": "au",
+      "name": "Australia",
+      "extract": "https://download.geofabrik.de/australia-oceania/australia-latest.osm.pbf",
+      "region_levels": {
+        "4": "States and territories",
+        "6": "Local government areas",
+        "10": "Suburbs and localities"
+      }
+    }
+  ]
+}

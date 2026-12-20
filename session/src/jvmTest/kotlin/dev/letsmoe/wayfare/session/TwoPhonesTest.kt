@@ -101,8 +101,7 @@ open class TwoPhonesTest {
             val ben = core(benPhone, "Ben")
             val params =
                 GameSetup.hideAndSeek(
-                    center = model(52.52, 13.405),
-                    radiusMeters = 3_000,
+                    area = PlayArea.circle(model(52.52, 13.405), 3_000),
                     stations = listOf(Station("alex", "Alexanderplatz", model(52.521918, 13.413215))),
                     hidingMinutes = 1,
                 )
@@ -170,14 +169,15 @@ open class TwoPhonesTest {
 
     private object NoGeoData : GeoData {
         override suspend fun stations(
-            center: dev.letsmoe.wayfare.session.model.LatLon,
-            radiusMeters: Long,
+            area: PlayArea,
+            kinds: Set<StationKind>,
         ): List<Station> = emptyList()
 
+        override suspend fun regionLevels(area: PlayArea): List<RegionLevel> = emptyList()
+
         override suspend fun regions(
-            center: dev.letsmoe.wayfare.session.model.LatLon,
-            radiusMeters: Long,
-            adminLevel: Int,
+            area: PlayArea,
+            level: Int,
         ): List<Region> = emptyList()
     }
 

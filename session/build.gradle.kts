@@ -27,6 +27,7 @@ kotlin {
         jvmTest.dependencies {
             implementation(project(":lua"))
             implementation(libs.ktor.client.cio)
+            implementation(libs.ktor.client.mock)
             implementation(libs.secp256k1.kmp.jni.jvm)
         }
     }

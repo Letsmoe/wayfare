@@ -15,6 +15,7 @@ import dev.letsmoe.wayfare.lua.LuaScriptHost
 import dev.letsmoe.wayfare.nostr.KtorRelayTransport
 import dev.letsmoe.wayfare.nostr.createRelayHttpClient
 import dev.letsmoe.wayfare.session.WayfareCore
+import dev.letsmoe.wayfare.session.geodata.CatalogGeoData
 import dev.letsmoe.wayfare.session.geodata.OverpassGeoData
 import dev.letsmoe.wayfare.storage.SqlGameStore
 import dev.letsmoe.wayfare.storage.db.WayfareDatabase
@@ -25,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import okhttp3.Cache
 import java.util.concurrent.TimeUnit
 
 /** Builds the core once per process and keeps it for the activity and the service. */
@@ -51,7 +53,7 @@ class WayfareApplication : Application() {
                 services = AndroidDeviceServices(this, location, TimerAlarms(this)) { visibleActivities > 0 },
                 scripts = ScriptHostFactory { LuaScriptHost() },
                 transport = KtorRelayTransport(createRelayHttpClient()),
-                geoData = OverpassGeoData(overpassClient()),
+                geoData = CatalogGeoData(geodataClient(), fallback = OverpassGeoData(overpassClient())),
             )
         scope.launch {
             core.load()
@@ -71,6 +73,17 @@ class WayfareApplication : Application() {
             }
         }
 
+    /** Downloads Wayfare's prebuilt map files; the disk cache keeps them between app starts. */
+    private fun geodataClient(): HttpClient =
+        HttpClient(OkHttp) {
+            engine {
+                config {
+                    cache(Cache(cacheDir.resolve("geodata"), GEODATA_CACHE_BYTES))
+                    readTimeout(60, TimeUnit.SECONDS)
+                }
+            }
+        }
+
     /** Opens every unfinished game so it syncs; called by the service and at app start. */
     fun resumeGames() {
         scope.launch { core().resumeActiveGames() }
@@ -81,6 +94,10 @@ class WayfareApplication : Application() {
         scope.launch {
             if (core().hasActiveGames()) GameService.startIfNeeded(this@WayfareApplication) else GameService.stop(this@WayfareApplication)
         }
+    }
+
+    private companion object {
+        const val GEODATA_CACHE_BYTES = 64L * 1024 * 1024
     }
 
     private inner class VisibilityTracker : ActivityLifecycleCallbacks {

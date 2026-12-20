@@ -1,0 +1,174 @@
+package dev.letsmoe.wayfare.session.geodata
+
+import dev.letsmoe.wayfare.session.GeoData
+import dev.letsmoe.wayfare.session.PlayArea
+import dev.letsmoe.wayfare.session.Region
+import dev.letsmoe.wayfare.session.RegionLevel
+import dev.letsmoe.wayfare.session.Station
+import dev.letsmoe.wayfare.session.StationKind
+import dev.letsmoe.wayfare.session.model.LatLon
+import io.ktor.client.HttpClient
+import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsBytes
+import io.ktor.http.isSuccess
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
+
+/**
+ * Map data from Wayfare's prebuilt per-country files (tools/geodata, published monthly as the
+ * "geodata" release), with [fallback] for places no file covers or when the files are unreachable.
+ *
+ * The index lists each country's bounding box and files. Only the files a game needs are
+ * downloaded (stations, or one region level), once per process; the HTTP client's disk cache
+ * keeps them across restarts.
+ */
+public class CatalogGeoData(
+    private val http: HttpClient,
+    private val fallback: GeoData,
+    private val indexUrl: String = DEFAULT_INDEX_URL,
+) : GeoData {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val lock = Mutex()
+    private var index: List<Country>? = null
+    private val files = mutableMapOf<String, JsonObject>()
+
+    private data class Layer(
+        val kind: String,
+        val level: Int?,
+        val label: String?,
+        val url: String,
+    )
+
+    private data class Country(
+        val code: String,
+        val southWest: LatLon,
+        val northEast: LatLon,
+        val layers: List<Layer>,
+    )
+
+    override suspend fun stations(
+        area: PlayArea,
+        kinds: Set<StationKind>,
+    ): List<Station> {
+        val countries = countriesFor(area) ?: return fallback.stations(area, kinds)
+        val wanted = kinds.sumOf { it.bit }
+        return countries
+            .flatMap { country ->
+                val layer = country.layers.firstOrNull { it.kind == "stations" } ?: return@flatMap emptyList()
+                file(layer.url)["stations"]?.jsonArray.orEmpty().mapNotNull { entry ->
+                    val fields = entry.jsonArray
+                    val position = LatLon(fields[2].jsonPrimitive.long, fields[3].jsonPrimitive.long)
+                    val bits = fields[4].jsonPrimitive.int
+                    if (bits and wanted == 0 || position !in area) return@mapNotNull null
+                    Station(fields[0].jsonPrimitive.content, fields[1].jsonPrimitive.content, position, StationKind.fromBits(bits))
+                }
+            }.sortedBy { it.name }
+    }
+
+    override suspend fun regionLevels(area: PlayArea): List<RegionLevel> {
+        val countries = countriesFor(area) ?: return fallback.regionLevels(area)
+        return countries
+            .flatMap { country -> country.layers.filter { it.kind == "regions" && it.level != null } }
+            .map { RegionLevel(it.level!!, it.label ?: "Level ${it.level}") }
+            .distinctBy { it.level }
+            .sortedBy { it.level }
+    }
+
+    override suspend fun regions(
+        area: PlayArea,
+        level: Int,
+    ): List<Region> {
+        val countries = countriesFor(area) ?: return fallback.regions(area, level)
+        return countries
+            .flatMap { country ->
+                val layer = country.layers.firstOrNull { it.kind == "regions" && it.level == level } ?: return@flatMap emptyList()
+                file(layer.url)["regions"]?.jsonArray.orEmpty().mapNotNull { regionIn(it.jsonArray, area) }
+            }.sortedBy { it.name }
+    }
+
+    /** A region of a file, if it overlaps [area]: its box overlaps, and a corner of one lies in the other. */
+    private fun regionIn(
+        fields: JsonArray,
+        area: PlayArea,
+    ): Region? {
+        val box = fields[2].jsonArray.map { it.jsonPrimitive.long }
+        if (!area.boundsOverlap(LatLon(box[0], box[1]), LatLon(box[2], box[3]))) return null
+        val rings = fields[3].jsonArray.map { decodeRing(it.jsonArray) }
+        val region = Region(fields[0].jsonPrimitive.content, fields[1].jsonPrimitive.content, rings)
+        val regionArea = PlayArea(rings)
+        val overlaps = rings.flatten().any { it in area } || area.rings.flatten().any { it in regionArea }
+        return region.takeIf { overlaps }
+    }
+
+    private fun decodeRing(deltas: JsonArray): List<LatLon> {
+        var lat = 0L
+        var lon = 0L
+        return deltas.map { it.jsonPrimitive.long }.chunked(2).map { (dLat, dLon) ->
+            lat += dLat
+            lon += dLon
+            LatLon(lat, lon)
+        }
+    }
+
+    /** The countries whose box overlaps [area], or null if there are none or the index is unreachable. */
+    private suspend fun countriesFor(area: PlayArea): List<Country>? {
+        val countries = runCatching { loadIndex() }.getOrNull() ?: return null
+        return countries.filter { area.boundsOverlap(it.southWest, it.northEast) }.ifEmpty { null }
+    }
+
+    private suspend fun loadIndex(): List<Country> =
+        lock.withLock {
+            index ?: parseIndex(download(indexUrl)).also { index = it }
+        }
+
+    private fun parseIndex(element: JsonElement): List<Country> =
+        element.jsonObject["countries"]?.jsonArray.orEmpty().map { entry ->
+            val country = entry.jsonObject
+            val box = country.getValue("bbox").jsonArray.map { it.jsonPrimitive.long }
+            Country(
+                code = country.getValue("code").jsonPrimitive.content,
+                southWest = LatLon(box[0], box[1]),
+                northEast = LatLon(box[2], box[3]),
+                layers =
+                    country["layers"]?.jsonArray.orEmpty().map { layer ->
+                        val fields = layer.jsonObject
+                        Layer(
+                            kind = fields.getValue("layer").jsonPrimitive.content,
+                            level = fields["level"]?.jsonPrimitive?.int,
+                            label = fields["label"]?.jsonPrimitive?.content,
+                            url = fields.getValue("url").jsonPrimitive.content,
+                        )
+                    },
+            )
+        }
+
+    private suspend fun file(url: String): JsonObject =
+        lock.withLock {
+            files[url] ?: download(url).jsonObject.also { files[url] = it }
+        }
+
+    private suspend fun download(url: String): JsonElement {
+        val response = http.get(url)
+        if (!response.status.isSuccess()) throw GeoDataException("map data download failed: ${response.status.value}")
+        val bytes = response.bodyAsBytes()
+        val text = if (url.endsWith(".gz")) gunzip(bytes).decodeToString() else bytes.decodeToString()
+        return json.parseToJsonElement(text)
+    }
+
+    public companion object {
+        /** Published by .github/workflows/geodata.yml. */
+        public const val DEFAULT_INDEX_URL: String = "https://github.com/Letsmoe/wayfare/releases/download/geodata/index.json"
+    }
+}
+
+/** gzip decompression; platform code, because Kotlin's common library has none. */
+internal expect fun gunzip(data: ByteArray): ByteArray

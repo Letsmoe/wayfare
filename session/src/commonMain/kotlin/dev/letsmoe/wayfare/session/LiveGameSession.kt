@@ -426,9 +426,14 @@ internal class LiveGameSession(
             tick++
             withContext(context) {
                 val now = services.now()
-                fold?.let { current -> current.nextTimer()?.takeIf { it <= now }?.let { current.advanceTo(now) } }
-                if (tick % SLOW_TICKS == 0L) slowTick(now)
-                refresh()
+                // The screen is rebuilt when something can have changed: a timer fired, or on the slow
+                // tick (connection state, positions). Countdowns tick in the UI on their own, and a
+                // game's view can be large (every station of a country), so not every second.
+                val timerFired =
+                    fold?.let { current -> current.nextTimer()?.takeIf { it <= now }?.let { current.advanceTo(now) } } != null
+                val slow = tick % SLOW_TICKS == 0L
+                if (slow) slowTick(now)
+                if (timerFired || slow) refresh()
             }
         }
     }

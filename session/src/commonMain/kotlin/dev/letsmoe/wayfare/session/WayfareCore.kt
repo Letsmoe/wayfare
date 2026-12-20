@@ -13,8 +13,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -153,14 +153,14 @@ public class WayfareCore(
 
     private fun newSession(record: GameRecord): LiveGameSession =
         LiveGameSession(
-                record = record,
-                identity = identity,
-                playerName = { profileFlow.value.name.ifBlank { "Player" } },
-                store = store,
-                services = services,
-                scripts = scripts,
-                transport = transport,
-                webLinkBase = webLinkBase,
+            record = record,
+            identity = identity,
+            playerName = { profileFlow.value.name.ifBlank { "Player" } },
+            store = store,
+            services = services,
+            scripts = scripts,
+            transport = transport,
+            webLinkBase = webLinkBase,
             onRecordChanged = { refreshGames() },
         )
 

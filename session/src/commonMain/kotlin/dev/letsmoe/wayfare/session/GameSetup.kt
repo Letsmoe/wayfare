@@ -7,36 +7,6 @@ import dev.letsmoe.wayfare.session.model.LatLon
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToLong
-import kotlin.math.sin
-
-/** A transit station, a possible hiding zone centre. */
-public data class Station(
-    val id: String,
-    val name: String,
-    val position: LatLon,
-)
-
-/** A named region with its outline rings (even-odd), such as a city district. */
-public data class Region(
-    val id: String,
-    val name: String,
-    val rings: List<List<LatLon>>,
-)
-
-/** Where map data for a new game comes from; implemented with OpenStreetMap's Overpass API. */
-public interface GeoData {
-    public suspend fun stations(
-        center: LatLon,
-        radiusMeters: Long,
-    ): List<Station>
-
-    /** Administrative areas at OSM [adminLevel] (9 or 10 for city districts) around [center]. */
-    public suspend fun regions(
-        center: LatLon,
-        radiusMeters: Long,
-        adminLevel: Int,
-    ): List<Region>
-}
 
 /**
  * Builds the parameters of the built-in games. Floating-point work happens here, once, on the
@@ -44,11 +14,9 @@ public interface GeoData {
  */
 public object GameSetup {
     private const val MINUTE = 60_000L
-    private const val CIRCLE_POINTS = 48
 
     public fun hideAndSeek(
-        center: LatLon,
-        radiusMeters: Long,
+        area: PlayArea,
         stations: List<Station>,
         districts: List<Region> = emptyList(),
         zoneRadiusMeters: Long = 500,
@@ -57,23 +25,24 @@ public object GameSetup {
     ): Value.Table =
         params(
             "stations" to stations.map { mapOf("id" to it.id, "name" to it.name, "lat" to it.position.latE6, "lon" to it.position.lonE6) },
-            "play_area" to mapOf("rings" to listOf(circle(center, radiusMeters).map(::point))),
+            "play_area" to mapOf("rings" to area.rings.map { ring -> ring.map(::point) }),
             "districts" to districts.takeIf { it.isNotEmpty() }?.map(::regionValue),
             "zone_radius_m" to zoneRadiusMeters,
             "hiding_ms" to hidingMinutes * MINUTE,
             "max_seek_ms" to maxSeekMinutes * MINUTE,
-            "geo_scale" to geoScale(center),
+            "geo_scale" to geoScale(area.center),
         )
 
     public fun claimTheMap(
-        center: LatLon,
+        area: PlayArea,
         regions: List<Region>,
         durationMinutes: Long = 240,
     ): Value.Table =
         params(
             "regions" to regions.map(::regionValue),
+            "play_area" to mapOf("rings" to area.rings.map { ring -> ring.map(::point) }),
             "duration_ms" to durationMinutes * MINUTE,
-            "geo_scale" to geoScale(center),
+            "geo_scale" to geoScale(area.center),
         )
 
     public fun bingo(
@@ -91,21 +60,6 @@ public object GameSetup {
 
     /** cos(latitude) * 65536: the longitude scale the integer geometry in `stdlib/geo` uses. */
     public fun geoScale(center: LatLon): Long = (cos(center.latitude * PI / 180) * 65536).roundToLong()
-
-    /** A polygon approximating a circle, for the play area outline. */
-    public fun circle(
-        center: LatLon,
-        radiusMeters: Long,
-    ): List<LatLon> {
-        val metersPerDegreeLat = 111_195.0
-        val metersPerDegreeLon = metersPerDegreeLat * cos(center.latitude * PI / 180)
-        return (0 until CIRCLE_POINTS).map { i ->
-            val angle = 2 * PI * i / CIRCLE_POINTS
-            val lat = center.latitude + radiusMeters * cos(angle) / metersPerDegreeLat
-            val lon = center.longitude + radiusMeters * sin(angle) / metersPerDegreeLon
-            LatLon((lat * 1e6).roundToLong(), (lon * 1e6).roundToLong())
-        }
-    }
 
     private fun point(p: LatLon): Map<String, Long> = mapOf("lat" to p.latE6, "lon" to p.lonE6)
 
