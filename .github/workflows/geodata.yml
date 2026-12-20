@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: "17 3 2 * *"
   workflow_dispatch:
+    inputs:
+      countries:
+        description: "Country codes to build, comma-separated (empty: all in countries.json)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -19,7 +24,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: list
-        run: echo "codes=$(jq -c '[.countries[].code]' tools/geodata/countries.json)" >> "$GITHUB_OUTPUT"
+        env:
+          ONLY: ${{ inputs.countries }}
+        run: |
+          if [ -n "$ONLY" ]; then
+            codes=$(jq -cn --arg only "$ONLY" '$only | split(",") | map(gsub(" "; "")) | map(select(length > 0))')
+          else
+            codes=$(jq -c '[.countries[].code]' tools/geodata/countries.json)
+          fi
+          echo "codes=$codes" >> "$GITHUB_OUTPUT"
 
   build:
     needs: countries
