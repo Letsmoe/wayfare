@@ -55,14 +55,26 @@ public object ValueCodec {
         ) {
             require(depth <= MAX_DEPTH) { "value nested deeper than $MAX_DEPTH levels" }
             when (value) {
-                Value.Nil -> byte(TAG_NIL)
-                is Value.Bool -> byte(if (value.value) TAG_TRUE else TAG_FALSE)
+                Value.Nil -> {
+                    byte(TAG_NIL)
+                }
+
+                is Value.Bool -> {
+                    byte(if (value.value) TAG_TRUE else TAG_FALSE)
+                }
+
                 is Value.Integer -> {
                     byte(TAG_INTEGER)
                     long(value.value)
                 }
-                is Value.Text -> string(value.value.encodeToByteArray())
-                is Value.Table -> table(value, depth)
+
+                is Value.Text -> {
+                    string(value.value.encodeToByteArray())
+                }
+
+                is Value.Table -> {
+                    table(value, depth)
+                }
             }
         }
 
@@ -146,8 +158,14 @@ public object ValueCodec {
                         require(fields.isEmpty() && key == items.size + 1L) { "table keys out of canonical order" }
                         items += read(depth + 1)
                     }
-                    TAG_STRING -> fields[string()] = read(depth + 1)
-                    else -> throw IllegalArgumentException("unsupported key tag $keyTag")
+
+                    TAG_STRING -> {
+                        fields[string()] = read(depth + 1)
+                    }
+
+                    else -> {
+                        throw IllegalArgumentException("unsupported key tag $keyTag")
+                    }
                 }
             }
             return Value.Table(items, fields)

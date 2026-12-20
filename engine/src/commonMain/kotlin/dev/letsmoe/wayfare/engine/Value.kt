@@ -10,11 +10,17 @@ package dev.letsmoe.wayfare.engine
 public sealed interface Value {
     public data object Nil : Value
 
-    public data class Bool(val value: Boolean) : Value
+    public data class Bool(
+        val value: Boolean,
+    ) : Value
 
-    public data class Integer(val value: Long) : Value
+    public data class Integer(
+        val value: Long,
+    ) : Value
 
-    public data class Text(val value: String) : Value
+    public data class Text(
+        val value: String,
+    ) : Value
 
     /**
      * A Lua table. [items] are the values at keys 1..n; [fields] are the string-keyed entries.
@@ -70,14 +76,35 @@ public val Value.table: Value.Table? get() = this as? Value.Table
  */
 public fun valueOf(data: Any?): Value =
     when (data) {
-        null -> Value.Nil
-        is Value -> data
-        is Boolean -> Value.Bool(data)
-        is Int -> Value.Integer(data.toLong())
-        is Long -> Value.Integer(data)
-        is String -> Value.Text(data)
-        is List<*> -> Value.Table(items = data.map(::valueOf))
-        is Map<*, *> ->
+        null -> {
+            Value.Nil
+        }
+
+        is Value -> {
+            data
+        }
+
+        is Boolean -> {
+            Value.Bool(data)
+        }
+
+        is Int -> {
+            Value.Integer(data.toLong())
+        }
+
+        is Long -> {
+            Value.Integer(data)
+        }
+
+        is String -> {
+            Value.Text(data)
+        }
+
+        is List<*> -> {
+            Value.Table(items = data.map(::valueOf))
+        }
+
+        is Map<*, *> -> {
             Value.Table(
                 fields =
                     data.entries.associate { (key, value) ->
@@ -85,7 +112,11 @@ public fun valueOf(data: Any?): Value =
                         key to valueOf(value)
                     },
             )
-        else -> throw IllegalArgumentException("cannot convert ${data::class.simpleName} to a game value")
+        }
+
+        else -> {
+            throw IllegalArgumentException("cannot convert ${data::class.simpleName} to a game value")
+        }
     }
 
 /** Builds a table with string fields: `tableOf("type" to "join", "name" to "Ana")`. */

@@ -159,9 +159,8 @@ public class GameFold(
     }
 
     private fun fireTimersUpTo(time: Long) {
-        while (true) {
-            val due = rules.nextTimer() ?: break
-            if (due > time) break
+        var due = rules.nextTimer()
+        while (due != null && due <= time) {
             val timerId = rules.nextTimerId()
             val before = rules.snapshot()
             val result = rules.fireTimer(timerId)
@@ -172,6 +171,7 @@ public class GameFold(
                 rules.restore(before)
                 rules.dropTimer()
             }
+            due = rules.nextTimer()
         }
         if (time > advancedTo) advancedTo = time
     }

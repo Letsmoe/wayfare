@@ -100,6 +100,5 @@ public data class OrderKey(
     val author: String,
     val id: String,
 ) : Comparable<OrderKey> {
-    override fun compareTo(other: OrderKey): Int =
-        compareValuesBy(this, other, OrderKey::hlc, OrderKey::author, OrderKey::id)
+    override fun compareTo(other: OrderKey): Int = compareValuesBy(this, other, OrderKey::hlc, OrderKey::author, OrderKey::id)
 }

@@ -39,14 +39,38 @@ class RandomBot(
 
     /** Everything the view offers. */
     fun choices(view: Value.Table): List<Choice> {
-        val widgets = view["widgets"].table?.items.orEmpty().mapNotNull { it.table }
+        val widgets =
+            view["widgets"]
+                .table
+                ?.items
+                .orEmpty()
+                .mapNotNull { it.table }
         return widgets.flatMap { widget ->
             when (widget["type"].text) {
-                "actions" -> widget["actions"].table?.items.orEmpty().mapNotNull { it.table }.map { fromSpec(it, view) }
-                "hand" -> handChoices(widget, view)
-                "questions" -> questionChoices(widget)
-                "claims" -> claimChoices(widget)
-                else -> emptyList()
+                "actions" -> {
+                    widget["actions"]
+                        .table
+                        ?.items
+                        .orEmpty()
+                        .mapNotNull { it.table }
+                        .map { fromSpec(it, view) }
+                }
+
+                "hand" -> {
+                    handChoices(widget, view)
+                }
+
+                "questions" -> {
+                    questionChoices(widget)
+                }
+
+                "claims" -> {
+                    claimChoices(widget)
+                }
+
+                else -> {
+                    emptyList()
+                }
             }
         }
     }
@@ -56,7 +80,13 @@ class RandomBot(
         view: Value.Table,
     ): Choice {
         val preset = spec["args"].table?.fields.orEmpty()
-        val filled = spec["fields"].table?.items.orEmpty().mapNotNull { it.table }.associate { field -> fieldValue(field, view) }
+        val filled =
+            spec["fields"]
+                .table
+                ?.items
+                .orEmpty()
+                .mapNotNull { it.table }
+                .associate { field -> fieldValue(field, view) }
         return Choice(
             action = spec["action"].text.orEmpty(),
             args = Value.Table(fields = filled + preset),
@@ -72,37 +102,89 @@ class RandomBot(
         val name = field["name"].text.orEmpty()
         val value: Value =
             when (field["kind"].text) {
-                "choice" -> field["options"].table?.items?.randomOrNull(random)?.table?.get("value") ?: Value.Nil
-                "number" -> Value.Integer(random.nextLong(field["min"].long ?: 0, (field["max"].long ?: 10) + 1))
-                "text" -> Value.Text(listOf("we did it", "here", "x").random(random))
-                "photo" -> if (random.nextBoolean()) tableOf("thumb" to "AAAA") else Value.Nil
-                "point" -> randomLocation().let { tableOf("lat" to it.latE6, "lon" to it.lonE6) }
-                "cards" -> {
-                    val uids = handUids(view).shuffled(random)
-                    val count = field["count"].long?.toInt() ?: random.nextInt(0, uids.size + 1)
-                    dev.letsmoe.wayfare.engine.valueOf(uids.take(count))
+                "choice" -> {
+                    field["options"]
+                        .table
+                        ?.items
+                        ?.randomOrNull(random)
+                        ?.table
+                        ?.get("value") ?: Value.Nil
                 }
-                "station" -> Value.Text("alex")
-                else -> Value.Nil
+
+                "number" -> {
+                    Value.Integer(random.nextLong(field["min"].long ?: 0, (field["max"].long ?: 10) + 1))
+                }
+
+                "text" -> {
+                    Value.Text(listOf("we did it", "here", "x").random(random))
+                }
+
+                "photo" -> {
+                    if (random.nextBoolean()) tableOf("thumb" to "AAAA") else Value.Nil
+                }
+
+                "point" -> {
+                    randomLocation().let { tableOf("lat" to it.latE6, "lon" to it.lonE6) }
+                }
+
+                "cards" -> {
+                    randomCards(view, field["count"].long?.toInt())
+                }
+
+                "station" -> {
+                    Value.Text("alex")
+                }
+
+                else -> {
+                    Value.Nil
+                }
             }
         return name to value
     }
 
+    private fun randomCards(
+        view: Value.Table,
+        count: Int?,
+    ): Value {
+        val uids = handUids(view).shuffled(random)
+        return dev.letsmoe.wayfare.engine
+            .valueOf(uids.take(count ?: random.nextInt(0, uids.size + 1)))
+    }
+
     private fun handUids(view: Value.Table): List<String> =
-        view["widgets"].table?.items.orEmpty().mapNotNull { it.table }
+        view["widgets"]
+            .table
+            ?.items
+            .orEmpty()
+            .mapNotNull { it.table }
             .filter { it["type"].text == "hand" }
-            .flatMap { hand -> hand["cards"].table?.items.orEmpty().mapNotNull { it.table?.get("uid")?.text } }
+            .flatMap { hand ->
+                hand["cards"]
+                    .table
+                    ?.items
+                    .orEmpty()
+                    .mapNotNull { it.table?.get("uid")?.text }
+            }
 
     private fun handChoices(
         hand: Value.Table,
         view: Value.Table,
     ): List<Choice> =
         hand["cards"].table?.items.orEmpty().mapNotNull { it.table }.flatMap { card ->
-            card["actions"].table?.items.orEmpty().mapNotNull { it.table }.map { fromSpec(it, view) }
+            card["actions"]
+                .table
+                ?.items
+                .orEmpty()
+                .mapNotNull { it.table }
+                .map { fromSpec(it, view) }
         }
 
     private fun questionChoices(widget: Value.Table): List<Choice> =
-        widget["items"].table?.items.orEmpty().mapNotNull { it.table }
+        widget["items"]
+            .table
+            ?.items
+            .orEmpty()
+            .mapNotNull { it.table }
             .filter { it["answerable"].bool == true }
             .map { question ->
                 val answer = question["answers"].table?.items?.randomOrNull(random) ?: Value.Text("yes")

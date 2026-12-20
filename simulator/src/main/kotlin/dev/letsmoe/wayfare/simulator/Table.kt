@@ -60,14 +60,29 @@ class Table(
         name: String,
         args: Map<String, Any?> = emptyMap(),
         at: GeoPoint? = null,
-    ): StepResult = deliverAndCheck(device(player).act(name, dev.letsmoe.wayfare.engine.valueOf(args), at))
+    ): StepResult =
+        deliverAndCheck(
+            device(player).act(
+                name,
+                dev.letsmoe.wayfare.engine
+                    .valueOf(args),
+                at,
+            ),
+        )
 
     fun teamAct(
         player: String,
         name: String,
         args: Map<String, Any?> = emptyMap(),
     ): StepResult =
-        deliverAndCheck(device(player).teamAct(playerTeams.getValue(player), name, dev.letsmoe.wayfare.engine.valueOf(args)))
+        deliverAndCheck(
+            device(player).teamAct(
+                playerTeams.getValue(player),
+                name,
+                dev.letsmoe.wayfare.engine
+                    .valueOf(args),
+            ),
+        )
 
     /** Runs a phone's automatic actions (auto-answers) as if it were standing at [at]. */
     fun automate(

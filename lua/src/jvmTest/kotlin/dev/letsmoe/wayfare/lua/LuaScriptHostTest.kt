@@ -90,5 +90,7 @@ class LuaScriptHostTest {
         }
     }
 
-    private fun valueList(vararg items: Any): Value = dev.letsmoe.wayfare.engine.valueOf(items.toList())
+    private fun valueList(vararg items: Any): Value =
+        dev.letsmoe.wayfare.engine
+            .valueOf(items.toList())
 }
