@@ -28,18 +28,20 @@ import androidx.compose.ui.window.DialogProperties
 import dev.letsmoe.wayfare.session.model.LatLon
 import dev.letsmoe.wayfare.ui.components.PrimaryButton
 import dev.letsmoe.wayfare.ui.components.SecondaryButton
+import dev.letsmoe.wayfare.ui.components.SegmentedChoice
 import dev.letsmoe.wayfare.ui.components.glassSurface
 import dev.letsmoe.wayfare.ui.icons.WayfareIcons
 import dev.letsmoe.wayfare.ui.map.GameMap
 import dev.letsmoe.wayfare.ui.theme.Canvas
 
 /**
- * A full-screen map on which the player outlines the play area: every tap adds a corner, drawn live
- * as a filled shape. Dragging still pans and pinching still zooms, as the map tells a tap from a
- * drag itself. Closing the dialog throws the changes away; [onDone] gets the finished outline.
+ * A full-screen map on which the player outlines the play area with a finger: one stroke around
+ * the area, which closes itself. A switch toggles between drawing and moving the map, as one
+ * finger cannot do both. Each new stroke replaces the outline; "Undo" brings the one before back.
+ * Closing the dialog throws the changes away; [onDone] gets the finished outline.
  *
- * @param start the corners to begin with, to edit an outline drawn before.
- * @param fallbackCenter where the map looks while there are no corners to frame.
+ * @param start the outline to begin with, the one drawn before.
+ * @param fallbackCenter where the map looks while there is no outline to frame.
  */
 @Composable
 fun OutlineDrawDialog(
@@ -50,21 +52,41 @@ fun OutlineDrawDialog(
     onDismiss: () -> Unit,
 ) {
     var outline by remember { mutableStateOf(start) }
+    var earlier by remember { mutableStateOf(emptyList<Outline>()) }
+    // Start with the pen for a new outline, and with moving the map to look at an existing one.
+    var pen by remember { mutableStateOf(!start.isComplete) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Canvas)) {
             GameMap(
                 scene = outlineScene(outline, me = myLocation),
                 modifier = Modifier.fillMaxSize(),
-                // Frame the corners drawn before once, then leave the camera to the player.
+                // Frame the outline drawn before once, then leave the camera to the player.
                 fitKey = Unit,
                 fallbackCenter = fallbackCenter ?: myLocation,
-                onTap = { outline = outline.add(it) },
+                onStroke =
+                    if (pen) {
+                        { line ->
+                            val drawn = Outline(line)
+                            // A slip of the finger (a dot or a short dash) does not wipe out the outline.
+                            if (drawn.isComplete) {
+                                earlier = earlier + outline
+                                outline = drawn
+                            }
+                        }
+                    } else {
+                        null
+                    },
             )
             DrawTopBar(onDismiss, Modifier.align(Alignment.TopCenter))
             DrawBottomBar(
                 outline = outline,
-                onUndo = { outline = outline.undo() },
-                onClear = { outline = outline.clear() },
+                pen = pen,
+                onPenChange = { pen = it },
+                canUndo = earlier.isNotEmpty(),
+                onUndo = {
+                    outline = earlier.last()
+                    earlier = earlier.dropLast(1)
+                },
                 onDone = { onDone(outline) },
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
@@ -95,8 +117,10 @@ private fun DrawTopBar(
 @Composable
 private fun DrawBottomBar(
     outline: Outline,
+    pen: Boolean,
+    onPenChange: (Boolean) -> Unit,
+    canUndo: Boolean,
     onUndo: () -> Unit,
-    onClear: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -112,22 +136,27 @@ private fun DrawBottomBar(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            drawHint(outline),
+            drawHint(outline, pen),
             style = MaterialTheme.typography.bodySmall,
             color = Color.White.copy(alpha = 0.7f),
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryButton("Undo last corner", onClick = onUndo, enabled = outline.corners.isNotEmpty(), modifier = Modifier.weight(1f))
-            SecondaryButton("Clear", onClick = onClear, enabled = outline.corners.isNotEmpty(), modifier = Modifier.weight(1f))
-        }
+        SegmentedChoice(
+            options = listOf("Draw", "Move map"),
+            selectedIndex = if (pen) 0 else 1,
+            onSelect = { onPenChange(it == 0) },
+        )
+        SecondaryButton("Undo", onClick = onUndo, enabled = canUndo, icon = WayfareIcons.Undo, modifier = Modifier.fillMaxWidth())
         PrimaryButton("Done", onClick = onDone, enabled = outline.isComplete, icon = WayfareIcons.Check, modifier = Modifier.fillMaxWidth())
     }
 }
 
 /** What to do next, for the line above the buttons. */
-internal fun drawHint(outline: Outline): String =
+internal fun drawHint(
+    outline: Outline,
+    pen: Boolean,
+): String =
     when {
-        outline.corners.isEmpty() -> "Tap the map to place the first corner. Drag to move the map."
-        !outline.isComplete -> "${outline.corners.size} of ${Outline.MIN_CORNERS} corners. Keep tapping around the area."
-        else -> "${outline.corners.size} corners. Tap to add more, or press Done."
+        !pen -> "Drag to move the map, pinch to zoom. Switch to Draw to outline the area."
+        !outline.isComplete -> "Draw around the play area in one stroke. The ends join up by themselves."
+        else -> "Draw again to replace the outline, or press Done."
     }

@@ -1,8 +1,12 @@
 package dev.letsmoe.wayfare.ui.screens
 
+import dev.letsmoe.wayfare.session.Place
+import dev.letsmoe.wayfare.session.Region
+import dev.letsmoe.wayfare.session.RegionLevel
 import dev.letsmoe.wayfare.session.model.LatLon
 import dev.letsmoe.wayfare.ui.preview.PreviewCenter
 import dev.letsmoe.wayfare.ui.screens.newgame.AreaMode
+import dev.letsmoe.wayfare.ui.screens.newgame.ChosenPlace
 import dev.letsmoe.wayfare.ui.screens.newgame.Outline
 import dev.letsmoe.wayfare.ui.screens.newgame.PlayAreaDraft
 import dev.letsmoe.wayfare.ui.screens.newgame.RadiusKm
@@ -57,15 +61,6 @@ class StepScaleTest {
 
 class OutlineTest {
     @Test
-    fun cornersAreAddedInOrderAndUndoRemovesTheLast() {
-        val outline = triangle.fold(Outline()) { o, c -> o.add(c) }
-        assertEquals(triangle, outline.corners)
-        assertEquals(triangle.dropLast(1), outline.undo().corners)
-        assertEquals(emptyList(), Outline().undo().corners, "undo on nothing is harmless")
-        assertEquals(emptyList(), outline.clear().corners)
-    }
-
-    @Test
     fun anOutlineNeedsThreeCorners() {
         assertFalse(Outline(triangle.take(2)).isComplete)
         assertNull(Outline(triangle.take(2)).area)
@@ -74,25 +69,23 @@ class OutlineTest {
     }
 
     @Test
-    fun theSceneFillsTheShapeOnlyOnceItHasThreeCorners() {
+    fun theSceneFillsTheShapeOnlyOnceItEnclosesAnArea() {
         assertTrue(outlineScene(Outline(triangle.take(2))).shapes.isEmpty())
-        assertEquals(2, outlineScene(Outline(triangle.take(2))).points.size)
-        val scene = outlineScene(Outline(triangle))
-        assertEquals(1, scene.shapes.size)
-        assertEquals(3, scene.points.size, "every corner is shown")
+        assertEquals(1, outlineScene(Outline(triangle)).shapes.size)
+        assertEquals(1, outlineScene(Outline(triangle), me = PreviewCenter).points.size, "only the phone is a point")
     }
 }
 
 class PlayAreaDraftTest {
     @Test
     fun aCircleNeedsACentre() {
-        assertNull(PlayAreaDraft().area)
-        assertNotNull(PlayAreaDraft(center = PreviewCenter).area)
+        assertNull(PlayAreaDraft(mode = AreaMode.Circle).area)
+        assertNotNull(PlayAreaDraft(mode = AreaMode.Circle, center = PreviewCenter).area)
     }
 
     @Test
     fun theDefaultRadiusIsFiveKilometres() {
-        val draft = PlayAreaDraft(center = PreviewCenter)
+        val draft = PlayAreaDraft(mode = AreaMode.Circle, center = PreviewCenter)
         assertEquals(5, draft.radiusKm)
         assertEquals(5_000L, draft.radiusMeters)
         val span = assertNotNull(draft.area).spanMeters
@@ -101,7 +94,7 @@ class PlayAreaDraftTest {
 
     @Test
     fun theRadiusIndexPicksAStep() {
-        val draft = PlayAreaDraft(center = PreviewCenter, radiusIndex = RadiusKm.lastIndex)
+        val draft = PlayAreaDraft(mode = AreaMode.Circle, center = PreviewCenter, radiusIndex = RadiusKm.lastIndex)
         assertEquals(500_000L, draft.radiusMeters)
         assertTrue(assertNotNull(draft.area).spanMeters > 1_000_000)
         assertEquals(1, draft.copy(radiusIndex = -1).radiusKm)
@@ -117,7 +110,7 @@ class PlayAreaDraftTest {
 
     @Test
     fun eachModeKeepsItsInputWhenSwitching() {
-        val draft = PlayAreaDraft(center = PreviewCenter, radiusIndex = 6, outline = Outline(triangle))
+        val draft = PlayAreaDraft(mode = AreaMode.Circle, center = PreviewCenter, radiusIndex = 6, outline = Outline(triangle))
         val circle = assertNotNull(draft.area)
         val drawn = assertNotNull(draft.copy(mode = AreaMode.Draw).area)
         assertEquals(48, circle.rings.single().size)
@@ -126,9 +119,38 @@ class PlayAreaDraftTest {
     }
 
     @Test
+    fun aPlaceIsTheOutlineOfTheChosenRegion() {
+        val place = Place(RegionLevel(8, "Cities"), Region("r1", "Town", listOf(triangle)))
+        val draft = PlayAreaDraft(center = PreviewCenter)
+        assertEquals(AreaMode.Place, draft.mode, "a place is the first thing offered")
+        assertNull(draft.area, "until one is chosen")
+        assertEquals(listOf(triangle), draft.withDefaultPlace(listOf(place)).area?.rings)
+        assertNull(draft.withDefaultPlace(emptyList()).area)
+    }
+
+    @Test
+    fun theDefaultPlaceIsTheBiggestCitySizedOne() {
+        fun square(
+            name: String,
+            halfE6: Long,
+        ): Place {
+            val ring = listOf(corner(-halfE6, -halfE6), corner(-halfE6, halfE6), corner(halfE6, halfE6), corner(halfE6, -halfE6))
+            return Place(RegionLevel(halfE6.toInt(), name), Region(name, name, listOf(ring)))
+        }
+        val state = square("state", 2_000_000)
+        val county = square("county", 500_000)
+        val city = square("city", 150_000)
+        val district = square("district", 20_000)
+        assertEquals(city, ChosenPlace.default(listOf(state, county, city, district)))
+        assertEquals(city, ChosenPlace.default(listOf(city, district)))
+        assertEquals(state, ChosenPlace.default(listOf(state)), "a too big place beats none")
+        assertNull(ChosenPlace.default(emptyList()))
+    }
+
+    @Test
     fun theLocationOnlyFillsAnUnsetCentre() {
         val here = corner(500, 500)
         assertEquals(here, PlayAreaDraft().withCenterIfUnset(here).center)
-        assertEquals(PreviewCenter, PlayAreaDraft(center = PreviewCenter).withCenterIfUnset(here).center)
+        assertEquals(PreviewCenter, PlayAreaDraft(mode = AreaMode.Circle, center = PreviewCenter).withCenterIfUnset(here).center)
     }
 }

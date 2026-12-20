@@ -43,13 +43,48 @@ class NewGameAreaTest {
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
 
-    private suspend fun TestScope.open(game: BuiltInGame): NewGameViewModel {
+    /** Opens [game] with a circle around the phone, unless [mode] says otherwise. */
+    private suspend fun TestScope.open(
+        game: BuiltInGame,
+        mode: AreaMode = AreaMode.Circle,
+    ): NewGameViewModel {
         val viewModel = NewGameViewModel(PreviewWayfare(geoData = geo), PreviewPlatform())
         advanceUntilIdle()
         viewModel.pickGame(game)
+        viewModel.updateHideAndSeek { it.copy(area = it.area.copy(mode = mode)) }
+        viewModel.updateClaimTheMap { it.copy(area = it.area.copy(mode = mode)) }
         advanceUntilIdle()
         return viewModel
     }
+
+    @Test
+    fun theGameStartsOnTheCityThePhoneIsIn() =
+        runTest(dispatcher) {
+            val viewModel = open(BuiltInGames.hideAndSeek, mode = AreaMode.Place)
+            val state = viewModel.state.value
+            assertEquals(3, state.places.valueOrNull?.size)
+            assertEquals(
+                "Preview City",
+                state.hideAndSeek.area.place
+                    ?.name,
+            )
+            assertTrue(state.stations is Load.Loaded)
+            assertTrue(state.canContinue)
+        }
+
+    @Test
+    fun lookingSomewhereElseOffersItsPlaces() =
+        runTest(dispatcher) {
+            val viewModel = open(BuiltInGames.claimTheMap, mode = AreaMode.Place)
+            val elsewhere = LatLon(PreviewCenter.latE6 + 1_000_000, PreviewCenter.lonE6)
+            geo.calls.clear()
+            viewModel.lookUpPlaces(elsewhere)
+            advanceUntilIdle()
+            val state = viewModel.state.value
+            assertEquals(elsewhere, state.placesAround)
+            assertEquals(elsewhere, state.area?.center, "the default place there is centred on the point")
+            assertEquals("levels", geo.calls.first(), "the regions of the new area are fetched")
+        }
 
     @Test
     fun aCityStartsWithEveryKindAndABigAreaWithRailOnly() =
@@ -156,7 +191,7 @@ class NewGameAreaTest {
     fun claimTheMapOffersTheRegionsOfTheChosenLevel() =
         runTest(dispatcher) {
             val viewModel = open(BuiltInGames.claimTheMap)
-            assertEquals(listOf("levels", "regions: 10"), geo.calls)
+            assertEquals(listOf("levels", "regions: 10"), geo.calls.takeLast(2))
             assertTrue(viewModel.state.value.canContinue)
 
             viewModel.updateClaimTheMap { it.copy(regionLevel = 4) }

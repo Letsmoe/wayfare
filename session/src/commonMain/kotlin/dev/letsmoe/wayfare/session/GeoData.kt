@@ -1,5 +1,6 @@
 package dev.letsmoe.wayfare.session
 
+import dev.letsmoe.wayfare.session.geodata.simplify
 import dev.letsmoe.wayfare.session.model.LatLon
 import kotlin.math.PI
 import kotlin.math.cos
@@ -56,6 +57,20 @@ public data class PlayArea(
     public companion object {
         private const val METERS_PER_E6 = 0.111195
         private const val CIRCLE_POINTS = 48
+        private const val SIMPLIFY_FRACTION = 2_000.0
+        private const val MIN_TOLERANCE_METERS = 5.0
+
+        /**
+         * The outline of [region] as a play area, with detail below about 1/2000 of its size
+         * dropped: a state's border does not need every bend of its rivers, and the area goes into
+         * the game's definition, which every phone receives.
+         */
+        public fun of(region: Region): PlayArea {
+            val full = PlayArea(region.rings)
+            val tolerance = maxOf(MIN_TOLERANCE_METERS, full.spanMeters / SIMPLIFY_FRACTION)
+            val rings = region.rings.map { simplify(it + it.first(), tolerance).dropLast(1) }.filter { it.size >= 3 }
+            return if (rings.isEmpty()) full else PlayArea(rings)
+        }
 
         /** A circle around [center], as a 48-sided ring. */
         public fun circle(
@@ -138,6 +153,12 @@ public data class RegionLevel(
     val label: String,
 )
 
+/** A region a point lies in, with its level: "Kreuzberg, a city district". */
+public data class Place(
+    val level: RegionLevel,
+    val region: Region,
+)
+
 /** Where map data for a new game comes from. */
 public interface GeoData {
     /** Stations inside [area] that serve any of [kinds]. */
@@ -154,4 +175,17 @@ public interface GeoData {
         area: PlayArea,
         level: Int,
     ): List<Region>
+
+    /**
+     * The regions [point] lies in, coarsest first: its state, district, city and so on, the
+     * ready-made play areas around a player. Sources that can answer this more cheaply than
+     * fetching every level around the point override it.
+     */
+    public suspend fun placesAt(point: LatLon): List<Place> {
+        // A few metres around the point: the regions overlapping it are those the point lies in.
+        val spot = PlayArea.circle(point, 50)
+        return regionLevels(spot).flatMap { level ->
+            regions(spot, level.level).filter { point in PlayArea(it.rings) }.map { Place(level, it) }
+        }
+    }
 }

@@ -6,6 +6,7 @@ import dev.letsmoe.wayfare.games.BuiltInGame
 import dev.letsmoe.wayfare.games.BuiltInGames
 import dev.letsmoe.wayfare.session.CreateGameRequest
 import dev.letsmoe.wayfare.session.GameSetup
+import dev.letsmoe.wayfare.session.Place
 import dev.letsmoe.wayfare.session.PlayArea
 import dev.letsmoe.wayfare.session.Region
 import dev.letsmoe.wayfare.session.RegionLevel
@@ -35,6 +36,10 @@ data class NewGameState(
     val regionLevels: Load<List<RegionLevel>> = Load.Idle,
     /** The regions of the chosen level: the districts of hide and seek, or what claim the map claims. */
     val regions: Load<List<Region>> = Load.Idle,
+    /** The places [placesAround] lies in: the ready-made play areas. */
+    val places: Load<List<Place>> = Load.Idle,
+    /** Where [places] were looked up: the phone's location, or a point the player chose. */
+    val placesAround: LatLon? = null,
     val teams: List<TeamDraft> = TeamDrafts.initial(),
     val creating: Boolean = false,
     val error: String? = null,
@@ -96,6 +101,7 @@ class NewGameViewModel(
     val state: StateFlow<NewGameState> = mutableState
 
     private var stationsJob: Job? = null
+    private var placesJob: Job? = null
     private var regionsJob: Job? = null
 
     /** The area [NewGameState.regionLevels] were fetched for; the levels are fetched again for another area. */
@@ -106,8 +112,28 @@ class NewGameViewModel(
         viewModelScope.launch {
             val here = platform.currentLocation.filterNotNull().first()
             mutableState.update { it.withCenterIfUnset(here) }
+            if (mutableState.value.placesAround == null) lookUpPlaces(here)
             refetch()
         }
+    }
+
+    /** Finds the places [point] lies in, and starts both games on the default among them. */
+    fun lookUpPlaces(point: LatLon) {
+        placesJob?.cancel()
+        mutableState.update { it.copy(placesAround = point) }
+        placesJob =
+            viewModelScope.launch {
+                val result = load({ copy(places = it) }) { wayfare.geoData.placesAt(point) }
+                val places = result.valueOrNull ?: return@launch
+                val before = mutableState.value.area
+                mutableState.update {
+                    it.copy(
+                        hideAndSeek = it.hideAndSeek.copy(area = it.hideAndSeek.area.withDefaultPlace(places)),
+                        claimTheMap = it.claimTheMap.copy(area = it.claimTheMap.area.withDefaultPlace(places)),
+                    )
+                }
+                if (mutableState.value.area != before) refetch(immediately = true)
+            }
     }
 
     fun pickGame(game: BuiltInGame) {
@@ -149,6 +175,8 @@ class NewGameViewModel(
 
     fun retry() {
         levelsArea = null
+        val state = mutableState.value
+        if (state.places is Load.Failed && state.placesAround != null) lookUpPlaces(state.placesAround)
         refetch(immediately = true)
     }
 

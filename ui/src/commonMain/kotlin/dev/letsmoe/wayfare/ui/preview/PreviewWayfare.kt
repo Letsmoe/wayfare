@@ -9,6 +9,7 @@ import dev.letsmoe.wayfare.session.GameSummary
 import dev.letsmoe.wayfare.session.GeoData
 import dev.letsmoe.wayfare.session.InvalidInviteException
 import dev.letsmoe.wayfare.session.InviteLinks
+import dev.letsmoe.wayfare.session.Place
 import dev.letsmoe.wayfare.session.PlayArea
 import dev.letsmoe.wayfare.session.Profile
 import dev.letsmoe.wayfare.session.Region
@@ -233,6 +234,25 @@ class PreviewGeoData(
                     LatLon(center.latE6 + 5_000, west),
                 )
             Region("r$level-$i", "Region $i", listOf(ring))
+        }
+    }
+
+    /** A state, a city and a district, as squares around [point]; neither counted in [calls] nor failing. */
+    override suspend fun placesAt(point: LatLon): List<Place> {
+        delay(latencyMillis)
+        return listOf(
+            Triple(4, "Preview State", 1_500_000L),
+            Triple(8, "Preview City", 150_000L),
+            Triple(10, "Preview District", 30_000L),
+        ).map { (level, name, half) ->
+            val ring =
+                listOf(
+                    LatLon(point.latE6 - half, point.lonE6 - half),
+                    LatLon(point.latE6 - half, point.lonE6 + half),
+                    LatLon(point.latE6 + half, point.lonE6 + half),
+                    LatLon(point.latE6 + half, point.lonE6 - half),
+                )
+            Place(RegionLevel(level, "Level $level"), Region("p$level", name, listOf(ring)))
         }
     }
 

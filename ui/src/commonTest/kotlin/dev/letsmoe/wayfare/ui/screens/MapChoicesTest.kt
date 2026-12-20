@@ -5,11 +5,11 @@ import dev.letsmoe.wayfare.session.Region
 import dev.letsmoe.wayfare.session.RegionLevel
 import dev.letsmoe.wayfare.session.Station
 import dev.letsmoe.wayfare.session.StationKind
+import dev.letsmoe.wayfare.ui.map.PointStyle
 import dev.letsmoe.wayfare.ui.preview.PreviewCenter
 import dev.letsmoe.wayfare.ui.screens.newgame.RegionCounts
 import dev.letsmoe.wayfare.ui.screens.newgame.RegionLevels
 import dev.letsmoe.wayfare.ui.screens.newgame.StationKinds
-import dev.letsmoe.wayfare.ui.screens.newgame.StationMarkers
 import dev.letsmoe.wayfare.ui.screens.newgame.playAreaScene
 import dev.letsmoe.wayfare.ui.screens.newgame.stationSummary
 import kotlin.test.Test
@@ -103,18 +103,13 @@ class StationChoicesTest {
     private fun stations(count: Int) = (0 until count).map { Station("s$it", "S$it", PreviewCenter) }
 
     @Test
-    fun markersAreShownUpToThreeHundredStations() {
-        assertTrue(StationMarkers.shouldShow(0))
-        assertTrue(StationMarkers.shouldShow(300))
-        assertFalse(StationMarkers.shouldShow(301))
-    }
-
-    @Test
-    fun theSceneDropsTheMarkersOfTooManyStationsButKeepsTheOutline() {
-        val few = playAreaScene(area, stations = stations(300))
-        assertEquals(300, few.points.size)
-        val many = playAreaScene(area, stations = stations(301))
-        assertTrue(many.points.isEmpty())
+    fun everyStationIsShownAndManyAsSmallDots() {
+        val few = playAreaScene(area, stations = stations(150))
+        assertEquals(150, few.points.size)
+        assertTrue(few.points.all { it.style == PointStyle.Marker })
+        val many = playAreaScene(area, stations = stations(700))
+        assertEquals(700, many.points.size)
+        assertTrue(many.points.all { it.style == PointStyle.Dot })
         assertEquals(1, many.shapes.size, "the outline stays")
     }
 
@@ -142,11 +137,10 @@ class StationChoicesTest {
     }
 
     @Test
-    fun theSummaryCountsStationsAndSaysWhenTheMapHidesThem() {
+    fun theSummaryCountsStations() {
         assertTrue(stationSummary(0).startsWith("No stations"))
         assertEquals("1 station found", stationSummary(1))
-        assertEquals("300 stations found", stationSummary(300))
-        assertTrue(stationSummary(301).contains("too many to show"))
+        assertEquals("700 stations found", stationSummary(700))
     }
 
     @Test

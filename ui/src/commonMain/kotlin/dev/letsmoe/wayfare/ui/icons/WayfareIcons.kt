@@ -5,6 +5,7 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Fill
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowClockwise
+import com.adamglin.phosphoricons.regular.ArrowCounterClockwise
 import com.adamglin.phosphoricons.regular.ArrowLeft
 import com.adamglin.phosphoricons.regular.BatteryCharging
 import com.adamglin.phosphoricons.regular.Binoculars
@@ -89,6 +90,7 @@ object WayfareIcons {
     val Edit: ImageVector = PhosphorIcons.Regular.PencilSimple
     val Delete: ImageVector = PhosphorIcons.Regular.Trash
     val Retry: ImageVector = PhosphorIcons.Regular.ArrowClockwise
+    val Undo: ImageVector = PhosphorIcons.Regular.ArrowCounterClockwise
     val Battery: ImageVector = PhosphorIcons.Regular.BatteryCharging
     val Seek: ImageVector = PhosphorIcons.Regular.Binoculars
     val Yes: ImageVector = PhosphorIcons.Regular.ThumbsUp

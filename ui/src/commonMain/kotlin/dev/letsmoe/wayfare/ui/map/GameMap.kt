@@ -1,5 +1,6 @@
 package dev.letsmoe.wayfare.ui.map
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +46,8 @@ private val FitPadding = 48.dp
  *   of the scene, so a moving player does not fight the player's own panning).
  * @param fallbackCenter where to look when the scene is empty.
  * @param onTap called with the tapped position, for choosing a point.
+ * @param onStroke if set, a finger dragged across the map draws a line instead of moving the map,
+ *   and this gets the line's points once the finger lifts (see [StrokeOverlay]).
  */
 @Composable
 fun GameMap(
@@ -54,6 +57,7 @@ fun GameMap(
     fitKey: Any? = Unit,
     fallbackCenter: LatLon? = null,
     onTap: ((LatLon) -> Unit)? = null,
+    onStroke: ((List<LatLon>) -> Unit)? = null,
 ) {
     val state = rememberMapState(baseStyle = BaseStyle.Uri(MAP_STYLE_URL)) { SceneLayers(scene) }
     FitCamera(state, scene, fitKey, fallbackCenter)
@@ -78,14 +82,23 @@ fun GameMap(
                 }
             }
         }
-    MaplibreMap(
-        modifier = modifier.fillMaxSize(),
-        state = state,
-        interactions = interactions,
-        uiOptions = if (interactive) MapUiOptions.Standard else MapUiOptions.None,
-        // Attribution has to stay reachable on every map: OpenStreetMap's licence requires it.
-        overlay = { include(if (interactive) MapOverlay.Default else MapOverlay.AttributionOnly) },
-    )
+    Box(modifier.fillMaxSize()) {
+        MaplibreMap(
+            modifier = Modifier.fillMaxSize(),
+            state = state,
+            interactions = interactions,
+            uiOptions = if (interactive) MapUiOptions.Standard else MapUiOptions.None,
+            // Attribution has to stay reachable on every map: OpenStreetMap's licence requires it.
+            overlay = { include(if (interactive) MapOverlay.Default else MapOverlay.AttributionOnly) },
+        )
+        if (onStroke != null) {
+            StrokeOverlay(
+                toPosition = { fraction -> state.viewport?.visibleRegion?.positionAt(fraction) },
+                onStroke = onStroke,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+    }
 }
 
 /** Moves the camera over the scene at first and each time [key] changes. */

@@ -42,6 +42,7 @@ private val LabelHalo = Color(0xFF141416)
 internal fun SceneLayers(scene: MapScene) {
     val shapes = rememberGeoJsonSource(GeoJsonData.JsonString(remember(scene.shapes) { shapesJson(scene) }))
     val outlines = rememberGeoJsonSource(GeoJsonData.JsonString(remember(scene.shapes) { outlinesJson(scene) }))
+    val dots = rememberGeoJsonSource(GeoJsonData.JsonString(remember(scene.points) { pointsJson(scene, PointStyle.Dot) }))
     val markers = rememberGeoJsonSource(GeoJsonData.JsonString(remember(scene.points) { pointsJson(scene, PointStyle.Marker) }))
     val people = rememberGeoJsonSource(GeoJsonData.JsonString(remember(scene.points) { pointsJson(scene, PointStyle.Person) }))
     val me = rememberGeoJsonSource(GeoJsonData.JsonString(remember(scene.points) { pointsJson(scene, PointStyle.Me) }))
@@ -61,6 +62,14 @@ internal fun SceneLayers(scene: MapScene) {
         textHaloWidth = const(1.5.dp),
     )
 
+    CircleLayer(
+        id = "wf-dot",
+        source = dots,
+        color = color,
+        radius = const(3.dp),
+        strokeColor = const(LabelHalo),
+        strokeWidth = const(1.dp),
+    )
     PointLayers("marker", markers, radius = 6, color = color)
     PointLayers("person", people, radius = 7, color = color)
     PointLayers("me", me, radius = 8, color = color)

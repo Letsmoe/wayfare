@@ -184,3 +184,17 @@ events as fallback**
 - maplibre-compose 0.21 needs one runtime per app. Vulkan is its recommendation.
 - OpenGL ES works on every phone friends might bring, including older budget
   phones with poor Vulkan drivers.
+
+**Play area: a place first, then a circle or a freehand outline**
+
+- Most games are played in the city or district the players are in, so setup
+  starts on the regions the phone lies in and picks the biggest city-sized one
+  (under 60 km across). "Somewhere else" looks up the places at another point.
+- A place's outline is simplified to about 1/2000 of its size, as it goes into
+  the game definition every phone receives.
+- Outlines are drawn with a finger in one stroke rather than tapped corner by
+  corner. A switch toggles between drawing and moving the map, because one
+  finger cannot do both. maplibre-compose has no public screen-to-map
+  projection, so the stroke is mapped through the four corners of the visible
+  region in Web Mercator, which is exact for a map that is not tilted.
+- Every station is drawn on the preview, as small dots above 150.

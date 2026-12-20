@@ -1,6 +1,7 @@
 package dev.letsmoe.wayfare.session.geodata
 
 import dev.letsmoe.wayfare.session.GeoData
+import dev.letsmoe.wayfare.session.Place
 import dev.letsmoe.wayfare.session.PlayArea
 import dev.letsmoe.wayfare.session.Region
 import dev.letsmoe.wayfare.session.RegionLevel
@@ -66,14 +67,30 @@ public class OverpassGeoData(
     }
 
     /** OSM's usual levels; without prebuilt files there is no cheap way to know which exist here. */
-    override suspend fun regionLevels(area: PlayArea): List<RegionLevel> =
-        listOf(
-            RegionLevel(4, "States"),
-            RegionLevel(6, "Districts"),
-            RegionLevel(8, "Cities and towns"),
-            RegionLevel(9, "City districts"),
-            RegionLevel(10, "Localities"),
-        )
+    override suspend fun regionLevels(area: PlayArea): List<RegionLevel> = USUAL_LEVELS
+
+    /** One query: Overpass knows which boundaries enclose a point (`is_in`). */
+    override suspend fun placesAt(point: LatLon): List<Place> {
+        val query =
+            """
+            [out:json][timeout:180];
+            is_in(${point.latitude},${point.longitude})->.enclosing;
+            relation(pivot.enclosing)["boundary"="administrative"]["admin_level"];
+            out geom;
+            """.trimIndent()
+        return query(query)
+            .mapNotNull { element ->
+                val level =
+                    element["tags"]
+                        ?.jsonObject
+                        ?.get("admin_level")
+                        ?.jsonPrimitive
+                        ?.content
+                        ?.toIntOrNull()
+                val known = USUAL_LEVELS.firstOrNull { it.level == level } ?: return@mapNotNull null
+                region(element)?.let { Place(known, it) }
+            }.sortedBy { it.level.level }
+    }
 
     override suspend fun regions(
         area: PlayArea,
@@ -183,6 +200,14 @@ public class OverpassGeoData(
                 "https://overpass-api.de/api/interpreter",
                 "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
                 "https://overpass.private.coffee/api/interpreter",
+            )
+        private val USUAL_LEVELS =
+            listOf(
+                RegionLevel(4, "States"),
+                RegionLevel(6, "Districts"),
+                RegionLevel(8, "Cities and towns"),
+                RegionLevel(9, "City districts"),
+                RegionLevel(10, "Localities"),
             )
         private const val ATTEMPTS = 6
         private const val BACKOFF_MS = 3_000L

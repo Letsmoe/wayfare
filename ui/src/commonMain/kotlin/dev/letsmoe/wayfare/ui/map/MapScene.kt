@@ -17,6 +17,9 @@ enum class PointStyle {
     /** A game marker, such as a station or a place to reach. */
     Marker,
 
+    /** A small marker without a label, for hundreds of stations at once. */
+    Dot,
+
     /** Another player. */
     Person,
 

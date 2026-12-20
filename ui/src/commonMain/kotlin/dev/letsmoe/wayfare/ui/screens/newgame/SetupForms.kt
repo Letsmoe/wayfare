@@ -42,32 +42,16 @@ fun HideAndSeekForm(
             draft = settings.area,
             scene = scene,
             myLocation = myLocation,
+            places = state.places,
+            placesAround = state.placesAround,
             onDraftChange = { draft -> viewModel.updateHideAndSeek { it.copy(area = draft) } },
+            onLookUpPlaces = viewModel::lookUpPlaces,
+            onRetry = viewModel::retry,
         )
         if (state.area != null) {
             StationsCard(state, viewModel)
         }
-        SurfaceCard(contentPadding = 4) {
-            SettingsSwitchRow(
-                title = "Use districts",
-                description = "Seekers may ask whether the hiders are in the same district.",
-                isChecked = settings.includeDistricts,
-                onCheckedChange = { on -> viewModel.updateHideAndSeek { it.copy(includeDistricts = on) } },
-            )
-            if (settings.includeDistricts && state.area != null) {
-                Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
-                    RegionPicker(
-                        levels = state.regionLevels,
-                        regions = state.regions,
-                        selected = state.regionLevel,
-                        onSelect = { level -> viewModel.updateHideAndSeek { it.copy(districtLevel = level) } },
-                        onRetry = viewModel::retry,
-                        loadingText = "Looking for districts...",
-                        emptyText = "No districts are mapped here.",
-                    ) { districts -> MutedText("${districts.size} districts found") }
-                }
-            }
-        }
+        DistrictsCard(state, viewModel)
         SurfaceCard {
             SettingsSliderRow(
                 title = "Time to hide",
@@ -83,6 +67,36 @@ fun HideAndSeekForm(
                 valueLabel = formatDistance(settings.zoneRadiusMeters.toLong()),
                 onIndexChange = { index -> viewModel.updateHideAndSeek { it.copy(zoneRadiusMeters = ZoneRadiusMeters.valueAt(index)) } },
             )
+        }
+    }
+}
+
+/** Whether hide and seek uses districts, and which level of them. */
+@Composable
+private fun DistrictsCard(
+    state: NewGameState,
+    viewModel: NewGameViewModel,
+) {
+    val settings = state.hideAndSeek
+    SurfaceCard(contentPadding = 4) {
+        SettingsSwitchRow(
+            title = "Use districts",
+            description = "Seekers may ask whether the hiders are in the same district.",
+            isChecked = settings.includeDistricts,
+            onCheckedChange = { on -> viewModel.updateHideAndSeek { it.copy(includeDistricts = on) } },
+        )
+        if (settings.includeDistricts && state.area != null) {
+            Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+                RegionPicker(
+                    levels = state.regionLevels,
+                    regions = state.regions,
+                    selected = state.regionLevel,
+                    onSelect = { level -> viewModel.updateHideAndSeek { it.copy(districtLevel = level) } },
+                    onRetry = viewModel::retry,
+                    loadingText = "Looking for districts...",
+                    emptyText = "No districts are mapped here.",
+                ) { districts -> MutedText("${districts.size} districts found") }
+            }
         }
     }
 }
@@ -128,8 +142,7 @@ internal fun stationSummary(count: Int): String =
     when {
         count == 0 -> "No stations here. Try a bigger area or more kinds of station."
         count == 1 -> "1 station found"
-        StationMarkers.shouldShow(count) -> "$count stations found"
-        else -> "$count stations found: too many to show on the map"
+        else -> "$count stations found"
     }
 
 /** The setup form of claim the map: play area, size of the regions, duration. */
@@ -146,7 +159,11 @@ fun ClaimTheMapForm(
             draft = settings.area,
             scene = scene,
             myLocation = myLocation,
+            places = state.places,
+            placesAround = state.placesAround,
             onDraftChange = { draft -> viewModel.updateClaimTheMap { it.copy(area = draft) } },
+            onLookUpPlaces = viewModel::lookUpPlaces,
+            onRetry = viewModel::retry,
         )
         if (state.area != null) {
             SurfaceCard {

@@ -2,6 +2,7 @@ package dev.letsmoe.wayfare.ui.screens.newgame
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,7 +17,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import dev.letsmoe.wayfare.session.Place
 import dev.letsmoe.wayfare.session.model.LatLon
+import dev.letsmoe.wayfare.ui.components.ChoiceChip
 import dev.letsmoe.wayfare.ui.components.ErrorBlock
 import dev.letsmoe.wayfare.ui.components.LoadingBlock
 import dev.letsmoe.wayfare.ui.components.SecondaryButton
@@ -33,20 +36,24 @@ import dev.letsmoe.wayfare.ui.theme.WayfareTheme
 private val PreviewHeight = 220.dp
 
 /**
- * Choosing where the game is played, shared by the games that have a play area: a circle (centre
- * and radius) or an outline drawn corner by corner on a full-screen map. An inline map shows the
- * result with what was found in it ([scene]) and how big it is.
+ * Choosing where the game is played, shared by the games that have a play area: a place the
+ * player is in (from [places], looked up around [placesAround]), a circle (centre and radius), or
+ * an outline drawn with a finger on a full-screen map. An inline map shows the result with what
+ * was found in it ([scene]) and how big it is.
  */
 @Composable
 fun PlayAreaEditor(
     draft: PlayAreaDraft,
     scene: MapScene,
     myLocation: LatLon?,
+    places: Load<List<Place>>,
+    placesAround: LatLon?,
     onDraftChange: (PlayAreaDraft) -> Unit,
+    onLookUpPlaces: (LatLon) -> Unit,
+    onRetry: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var pickingCenter by remember { mutableStateOf(false) }
-    var drawing by remember { mutableStateOf(false) }
+    var dialog by remember { mutableStateOf<AreaDialog?>(null) }
     SurfaceCard(modifier) {
         Text("Play area", style = MaterialTheme.typography.titleMedium)
         Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -57,19 +64,23 @@ fun PlayAreaEditor(
                     val mode = AreaMode.entries[index]
                     onDraftChange(draft.copy(mode = mode))
                     // Nothing to see in draw mode until there is an outline: go straight to drawing it.
-                    if (mode == AreaMode.Draw && draft.outline.corners.isEmpty()) drawing = true
+                    if (mode == AreaMode.Draw && !draft.outline.isComplete) dialog = AreaDialog.Outline
                 },
             )
             AreaPreview(draft, scene)
             when (draft.mode) {
+                AreaMode.Place -> {
+                    PlaceControls(draft, places, onDraftChange, onElsewhere = { dialog = AreaDialog.Places }, onRetry = onRetry)
+                }
+
                 AreaMode.Circle -> {
-                    CircleControls(draft, onDraftChange, onMoveCenter = { pickingCenter = true })
+                    CircleControls(draft, onDraftChange, onMoveCenter = { dialog = AreaDialog.Center })
                 }
 
                 AreaMode.Draw -> {
                     SecondaryButton(
-                        text = if (draft.outline.isComplete) "Edit outline" else "Draw on map",
-                        onClick = { drawing = true },
+                        text = if (draft.outline.isComplete) "Draw again" else "Draw on map",
+                        onClick = { dialog = AreaDialog.Outline },
                         icon = WayfareIcons.Edit,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -77,30 +88,64 @@ fun PlayAreaEditor(
             }
         }
     }
-    if (pickingCenter) {
-        PointPickerDialog(
-            title = "Centre of the play area",
-            initial = draft.center ?: myLocation,
-            previewRadiusMeters = draft.radiusMeters,
-            myLocation = myLocation,
-            onConfirm = {
-                onDraftChange(draft.copy(center = it))
-                pickingCenter = false
-            },
-            onDismiss = { pickingCenter = false },
-        )
+    dialog?.let { open ->
+        AreaDialogs(open, draft, myLocation, placesAround, onDraftChange, onLookUpPlaces, onClose = { dialog = null })
     }
-    if (drawing) {
-        OutlineDrawDialog(
-            start = draft.outline,
-            fallbackCenter = draft.center,
-            myLocation = myLocation,
-            onDone = {
-                onDraftChange(draft.copy(mode = AreaMode.Draw, outline = it))
-                drawing = false
-            },
-            onDismiss = { drawing = false },
-        )
+}
+
+/** The full-screen maps the play area editor opens. */
+private enum class AreaDialog { Center, Places, Outline }
+
+@Composable
+private fun AreaDialogs(
+    dialog: AreaDialog,
+    draft: PlayAreaDraft,
+    myLocation: LatLon?,
+    placesAround: LatLon?,
+    onDraftChange: (PlayAreaDraft) -> Unit,
+    onLookUpPlaces: (LatLon) -> Unit,
+    onClose: () -> Unit,
+) {
+    when (dialog) {
+        AreaDialog.Center -> {
+            PointPickerDialog(
+                title = "Centre of the play area",
+                initial = draft.center ?: myLocation,
+                previewRadiusMeters = draft.radiusMeters,
+                myLocation = myLocation,
+                onConfirm = {
+                    onDraftChange(draft.copy(center = it))
+                    onClose()
+                },
+                onDismiss = onClose,
+            )
+        }
+
+        AreaDialog.Places -> {
+            PointPickerDialog(
+                title = "Where to play",
+                initial = placesAround ?: myLocation,
+                myLocation = myLocation,
+                onConfirm = {
+                    onLookUpPlaces(it)
+                    onClose()
+                },
+                onDismiss = onClose,
+            )
+        }
+
+        AreaDialog.Outline -> {
+            OutlineDrawDialog(
+                start = draft.outline,
+                fallbackCenter = draft.center,
+                myLocation = myLocation,
+                onDone = {
+                    onDraftChange(draft.copy(mode = AreaMode.Draw, outline = it))
+                    onClose()
+                },
+                onDismiss = onClose,
+            )
+        }
     }
 }
 
@@ -112,7 +157,7 @@ private fun AreaPreview(
 ) {
     val area = draft.area
     if (area == null) {
-        Text(emptyHint(draft.mode), style = MaterialTheme.typography.bodyMedium, color = WayfareTheme.colors.textMuted)
+        emptyHint(draft.mode)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = WayfareTheme.colors.textMuted) }
         return
     }
     GameMap(
@@ -121,8 +166,57 @@ private fun AreaPreview(
         interactive = false,
         fitKey = area,
     )
-    Text(formatAcross(area.spanMeters), style = MaterialTheme.typography.bodyMedium, color = WayfareTheme.colors.textMuted)
+    val what = if (draft.mode == AreaMode.Place) draft.place?.let { "${it.name}, " }.orEmpty() else ""
+    Text(what + formatAcross(area.spanMeters), style = MaterialTheme.typography.bodyMedium, color = WayfareTheme.colors.textMuted)
 }
+
+/**
+ * The places the player is in as chips, coarsest first (state, district, city...), and a way to
+ * look somewhere else. Each chip says which level it is, as names repeat across levels.
+ */
+@Composable
+private fun PlaceControls(
+    draft: PlayAreaDraft,
+    places: Load<List<Place>>,
+    onDraftChange: (PlayAreaDraft) -> Unit,
+    onElsewhere: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    LoadStatus(places, "Finding the places around you...", onRetry) { found ->
+        if (found.isEmpty()) {
+            Text(
+                "No mapped places here. Choose another spot, or use a circle or draw the area.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = WayfareTheme.colors.textMuted,
+            )
+        } else {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                found.forEach { place ->
+                    ChoiceChip(
+                        text = placeLabel(place),
+                        // By id: comparing the outlines point by point on every frame is wasted work.
+                        selected =
+                            draft.place
+                                ?.place
+                                ?.region
+                                ?.id == place.region.id,
+                        onClick = { onDraftChange(draft.copy(place = ChosenPlace.of(place))) },
+                        exclusive = true,
+                    )
+                }
+            }
+        }
+    }
+    SecondaryButton(
+        text = "Somewhere else",
+        onClick = onElsewhere,
+        icon = WayfareIcons.Pin,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** "Kreuzberg (City districts)": the name and the level, so "Berlin" the state and "Berlin" the city differ. */
+internal fun placeLabel(place: Place): String = "${place.region.name} (${place.level.label})"
 
 @Composable
 private fun CircleControls(
@@ -145,10 +239,14 @@ private fun CircleControls(
     )
 }
 
-private fun emptyHint(mode: AreaMode): String =
+private fun emptyHint(mode: AreaMode): String? =
     when (mode) {
+        // The place chips below say what is going on.
+        AreaMode.Place -> null
+
         AreaMode.Circle -> "Your location is not known yet. Choose the centre of the play area on the map."
-        AreaMode.Draw -> "Draw the outline of the play area on the map: tap its corners one after another."
+
+        AreaMode.Draw -> "Draw the outline of the play area on the map with your finger."
     }
 
 /**

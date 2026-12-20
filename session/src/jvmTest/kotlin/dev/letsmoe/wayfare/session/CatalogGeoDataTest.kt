@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream
 import java.util.zip.GZIPOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class CatalogGeoDataTest {
     private val base = "https://example.org/geodata"
@@ -82,6 +83,33 @@ class CatalogGeoDataTest {
             )
             assertEquals(listOf("$base/index.json", "$base/de-regions-9.json.gz"), requests)
         }
+
+    @Test
+    fun `a point lies in the regions around it`() =
+        runTest {
+            val places = catalog.placesAt(LatLon(52_521_566, 13_411_280))
+            assertEquals(listOf("Mitte"), places.map { it.region.name })
+            assertEquals(RegionLevel(9, "City districts"), places.single().level)
+        }
+
+    @Test
+    fun `a region becomes a play area without detail far below its size`() {
+        // A 10 km square whose edges wobble by about 2 m: the wobble goes, the corners stay.
+        val wobbly =
+            (0..400).map { i ->
+                val step = i % 100
+                val wobble = if (i % 2 == 0) 0L else 20L
+                when (i / 100) {
+                    0 -> LatLon(52_500_000 + wobble, 13_300_000L + step * 1_400)
+                    1 -> LatLon(52_500_000L + step * 900, 13_440_000 + wobble)
+                    2 -> LatLon(52_590_000 + wobble, 13_440_000L - step * 1_400)
+                    else -> LatLon(52_590_000L - step * 900, 13_300_000 + wobble)
+                }
+            }
+        val area = PlayArea.of(Region("r", "Square", listOf(wobbly)))
+        val corners = area.rings.single()
+        assertTrue(corners.size in 4..6, "${corners.size} points left")
+    }
 
     @Test
     fun `places no country file covers fall back`() =

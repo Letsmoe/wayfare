@@ -2,6 +2,7 @@ package dev.letsmoe.wayfare.ui.screens.newgame
 
 import dev.letsmoe.wayfare.session.RegionLevel
 import dev.letsmoe.wayfare.session.StationKind
+import dev.letsmoe.wayfare.ui.map.PointStyle
 
 /** How stations are named for players; the data's own names ("subway", "light rail") are too technical. */
 object StationKinds {
@@ -23,11 +24,11 @@ object StationKinds {
     ): Set<StationKind> = if (kind in kinds) kinds - kind else kinds + kind
 }
 
-/** Which stations are drawn on the preview map: hundreds of markers make a map unreadable and slow. */
+/** How stations are drawn on the preview map: as small dots once there are many, so the map stays readable. */
 object StationMarkers {
-    const val MAX = 300
+    const val MAX_FULL_SIZE = 150
 
-    fun shouldShow(count: Int): Boolean = count <= MAX
+    fun style(count: Int): PointStyle = if (count <= MAX_FULL_SIZE) PointStyle.Marker else PointStyle.Dot
 }
 
 /** Picking among the administrative levels that exist in an area. */
