@@ -1,0 +1,102 @@
+-- The shared challenge deck of Claim the map. Every card can be done in any city with a phone and
+-- almost no money. Teams ask politely and skip anything that feels unsafe, rude or illegal where
+-- they are; a challenge that cannot be done safely is what the veto is for.
+--
+-- value: 1-5, how hard the card is. A harder card claims a region more firmly (see game.lua).
+-- count: how many copies the deck holds. Easy cards are more common than hard ones.
+-- kind:  "photo" (show something), "find" (locate something), "social" (involve other people),
+--        "physical" (do something with your bodies). The app may colour a card by its kind.
+
+return {
+  -- Value 1: a few minutes, no helpers needed.
+  { id = "street_sign", kind = "photo", value = 1, count = 3, title = "Street sign",
+    text = "Take a team photo under a street sign of this region. Every face and the full sign must be readable." },
+  { id = "shadow_team", kind = "photo", value = 1, count = 3, title = "Shadow portrait",
+    text = "Photograph the shadows of your whole team side by side on a wall or the pavement." },
+  { id = "odd_door", kind = "photo", value = 1, count = 2, title = "Odd one out",
+    text = "Photograph a front door painted a colour that none of you is wearing." },
+  { id = "tiny_animal", kind = "find", value = 1, count = 2, title = "Small neighbour",
+    text = "Photograph a living animal that is not a pigeon, a dog or a cat. Insects and snails count." },
+  { id = "bench_plaque", kind = "find", value = 1, count = 2, title = "In memory of",
+    text = "Find a bench with a small plaque and photograph the plaque so the words can be read." },
+  { id = "cheap_shelf", kind = "find", value = 1, count = 2, title = "Bargain hunt",
+    text = "Photograph the cheapest priced item you can find in a shop window, with its price tag." },
+  { id = "high_five", kind = "physical", value = 1, count = 2, title = "Jump shot",
+    text = "Take a photo of the whole team in mid-air at the same moment, in front of a building." },
+
+  -- Value 2: ten minutes of looking or one friendly conversation.
+  { id = "wall_plant", kind = "find", value = 2, count = 3, title = "Stubborn plant",
+    text = "Find a plant growing out of a wall or a crack in the pavement and photograph it next to a coin for scale." },
+  { id = "reflection", kind = "photo", value = 2, count = 3, title = "Mirror team",
+    text = "Take a photo in which the whole team appears only as a reflection in a window, a puddle or a mirror." },
+  { id = "event_poster", kind = "find", value = 2, count = 2, title = "Save the date",
+    text = "Photograph a poster for an event in the coming week, with its date and place readable." },
+  { id = "foreign_sign", kind = "find", value = 2, count = 2, title = "Other languages",
+    text = "Photograph a sign or shop front written in a language that is not the main one of your country." },
+  { id = "year_over_door", kind = "find", value = 2, count = 2, title = "Carved year",
+    text = "Find a building with a year carved or painted above its entrance and photograph it. Add up the digits in the caption." },
+  { id = "stone_stack", kind = "physical", value = 2, count = 2, title = "Balance",
+    text = "Build a stack of five stones, sticks or other loose objects that stands for ten seconds, and photograph it. Leave no trace afterwards." },
+  { id = "favourite_spot", kind = "social", value = 2, count = 3, title = "Local tip",
+    text = "Ask someone who lives here for their favourite place in this region. Photograph the place if you can reach it." },
+  { id = "letter_hunt", kind = "find", value = 2, count = 2, title = "Spell it out",
+    text = "Photograph signs that spell the first name of one team member, one letter per sign, laid out in a collage." },
+
+  -- Value 3: needs a little effort or a bit of courage.
+  { id = "stranger_photographer", kind = "social", value = 3, count = 2, title = "Team portrait",
+    text = "Ask a passer-by to photograph the whole team striking the pose of a statue or monument nearby." },
+  { id = "high_view", kind = "find", value = 3, count = 2, title = "Look down",
+    text = "Find a free, public spot with a wide view over the region, such as a bridge, a hill or a car-park roof, and photograph the view." },
+  { id = "flower_row", kind = "find", value = 3, count = 2, title = "Field guide",
+    text = "Collect five different leaves or fallen flowers, lay them in a row, and photograph them with their finders' names in the caption. Put them back afterwards." },
+  { id = "litter_bag", kind = "physical", value = 3, count = 2, title = "Tidy up",
+    text = "Fill a bag with litter from the street or a green space. Photograph the full bag, then bin it." },
+  { id = "poem_bench", kind = "social", value = 3, count = 2, title = "Four lines",
+    text = "Write a four-line poem about this place together, read it out loud on a bench, and photograph the page." },
+  { id = "new_word", kind = "social", value = 3, count = 2, title = "New word",
+    text = "Ask someone for a word or phrase in a language none of you speak, use it in a sentence in front of them, and photograph your notes." },
+  { id = "jumping_crowd", kind = "physical", value = 3, count = 2, title = "Exercise class",
+    text = "Do twenty jumping jacks together in a public place while a stranger counts aloud. Photograph the counter." },
+  { id = "mural_copy", kind = "photo", value = 3, count = 2, title = "Living mural",
+    text = "Find a mural or large piece of street art and copy the pose of one figure in it as exactly as you can. Photograph it." },
+  { id = "oldest_tree", kind = "find", value = 3, count = 2, title = "Old giant",
+    text = "Find the thickest tree you can reach and photograph the whole team holding hands around it, or as many as fit." },
+  { id = "colour_week", kind = "photo", value = 3, count = 2, title = "Rainbow",
+    text = "Photograph a rainbow of seven coloured objects found on the street, laid out in the order of the rainbow." },
+
+  -- Value 4: takes real effort, planning or a good sense of humour.
+  { id = "three_strangers", kind = "social", value = 4, count = 2, title = "Group photo",
+    text = "Get three strangers into one photo with your team, everyone making the same gesture. Ask first and thank them." },
+  { id = "plank_landmark", kind = "physical", value = 4, count = 2, title = "Hold it",
+    text = "Hold a plank for sixty seconds, all of you, next to a landmark of this region. Photograph the line-up." },
+  { id = "manhole_five", kind = "find", value = 4, count = 2, title = "Cover story",
+    text = "Photograph five manhole or drain covers with five different designs and show them as one collage." },
+  { id = "history_chat", kind = "social", value = 4, count = 2, title = "Story time",
+    text = "Ask a shopkeeper or a long-time resident for one story about this street. Write it down in three sentences and photograph the note." },
+  { id = "chain_shop", kind = "find", value = 4, count = 2, title = "No chains",
+    text = "Find a family-run shop that has been open for more than twenty years. Photograph its front with the owner's permission or the founding year." },
+  { id = "stairs_rush", kind = "physical", value = 4, count = 2, title = "Stair climb",
+    text = "Find a public staircase with at least eighty steps, climb it together without stopping, and photograph the team at the top." },
+  { id = "three_landmarks", kind = "find", value = 4, count = 2, title = "Triple view",
+    text = "Find a spot within this region where three different towers, spires or chimneys are visible together. Photograph them in one frame." },
+  { id = "sculpture_story", kind = "social", value = 4, count = 2, title = "Invented history",
+    text = "Invent a short, absurd history for a statue or fountain, perform it to the rest of the team in character, and photograph the performance." },
+
+  -- Value 5: the big ones. Plan a few minutes, and expect to be talked about.
+  { id = "public_song", kind = "social", value = 5, count = 2, title = "Anthem",
+    text = "Compose a thirty-second song about this region and sing it in public. A stranger photographs the performance." },
+  { id = "human_letters", kind = "physical", value = 5, count = 2, title = "Spell with bodies",
+    text = "Form the first letters of the region's name with your bodies on a pavement or a lawn. Photograph it from above, from a step or a bench." },
+  { id = "neighbourhood_map", kind = "social", value = 5, count = 2, title = "Hand-drawn map",
+    text = "Ask three different people to each mark their favourite spot on a map you drew by hand. Photograph the finished map." },
+  { id = "meal_swap", kind = "social", value = 5, count = 1, title = "Taste the street",
+    text = "Ask a street vendor, baker or cafe owner what they recommend for a few coins. Share it between the team and photograph the sharing." },
+  { id = "hundred_steps", kind = "physical", value = 5, count = 2, title = "One hundred",
+    text = "Walk exactly one hundred steps in a straight line with eyes closed, led by a teammate, in a safe open space. Photograph the start and the stop together." },
+  { id = "dance_crowd", kind = "social", value = 5, count = 1, title = "Flash move",
+    text = "Teach a stranger a short dance of three moves, then do it together with the whole team. Photograph the dance." },
+  { id = "everything_red", kind = "find", value = 5, count = 2, title = "Red alert",
+    text = "Photograph ten different red things found on the street in one collage, without repeating an object type." },
+  { id = "tour_guide", kind = "social", value = 5, count = 2, title = "Tour guide",
+    text = "Give a two-minute tour of one building or square to two strangers, who must be willing. Photograph your audience from behind." },
+}

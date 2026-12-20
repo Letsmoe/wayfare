@@ -85,7 +85,15 @@ class ConvergenceTest {
                 simulation.publicHashes()
                 players.values.toSet().forEach { team ->
                     val members = players.filterValues { it == team }.keys
-                    val states = members.map { simulation.devices.getValue(it).fold.stateBytes().toHex() }.toSet()
+                    val states =
+                        members
+                            .map {
+                                simulation.devices
+                                    .getValue(it)
+                                    .fold
+                                    .stateBytes()
+                                    .toHex()
+                            }.toSet()
                     assertEquals(1, states.size, "team $team disagrees about its private state")
                 }
             }
@@ -133,7 +141,14 @@ class ConvergenceTest {
         val faults = Simulation.Faults(offlineChance = 0.3, maxOfflineSteps = 60, publishLoss = 0.5)
         seeds().take(4).forEach { seed ->
             simulate(seed, faults, steps = 150) { simulation ->
-                assertEquals(1, simulation.publicHashes().values.toSet().size)
+                assertEquals(
+                    1,
+                    simulation
+                        .publicHashes()
+                        .values
+                        .toSet()
+                        .size,
+                )
             }
         }
     }

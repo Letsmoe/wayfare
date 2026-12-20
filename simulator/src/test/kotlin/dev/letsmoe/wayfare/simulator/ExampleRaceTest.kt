@@ -50,6 +50,13 @@ class ExampleRaceTest {
         table.start()
         table.act("ben", "check_in", mapOf("station" to "potsdam"), Berlin.potsdamerPlatz)
         table.advance(3 * 60 * 60 * 1000L)
-        assertEquals("blue", table.view("ana")["result"].table?.get("winner")?.text)
+        assertEquals(
+            "blue",
+            table
+                .view("ana")["result"]
+                .table
+                ?.get("winner")
+                ?.text,
+        )
     }
 }

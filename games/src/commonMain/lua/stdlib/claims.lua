@@ -187,7 +187,11 @@ function claims.widget(game, ctx, kinds)
       }
     end
   end
-  table.sort(items, function(a, b) return a.deadline > b.deadline end)
+  -- Newest deadline first; the id breaks ties so the order is the same on every phone.
+  table.sort(items, function(a, b)
+    if a.deadline ~= b.deadline then return a.deadline > b.deadline end
+    return a.id < b.id
+  end)
   return ui.claims(items)
 end
 

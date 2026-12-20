@@ -22,6 +22,37 @@ object Berlin {
             station("ostkreuz", "Ostkreuz", ostkreuz),
         )
 
+    /**
+     * Four rectangular districts, a little larger than [Simulation.BERLIN_CENTRE] together, so a
+     * wandering bot is always inside exactly one of them. The ids are the compass corners.
+     */
+    val districts =
+        listOf(
+            district("nw", "Northwest", 52_520_000, 52_570_000, 13_320_000, 13_405_000),
+            district("ne", "Northeast", 52_520_000, 52_570_000, 13_405_000, 13_490_000),
+            district("sw", "Southwest", 52_470_000, 52_520_000, 13_320_000, 13_405_000),
+            district("se", "Southeast", 52_470_000, 52_520_000, 13_405_000, 13_490_000),
+        )
+
+    /** A place far from every district. */
+    val munich = GeoPoint.fromDegrees(48.137154, 11.576124)
+
+    private fun district(
+        id: String,
+        name: String,
+        minLat: Long,
+        maxLat: Long,
+        minLon: Long,
+        maxLon: Long,
+    ): Map<String, Any> {
+        fun corner(
+            lat: Long,
+            lon: Long,
+        ) = mapOf("lat" to lat, "lon" to lon)
+        val ring = listOf(corner(minLat, minLon), corner(minLat, maxLon), corner(maxLat, maxLon), corner(maxLat, minLon))
+        return mapOf("id" to id, "name" to name, "rings" to listOf(ring))
+    }
+
     private fun station(
         id: String,
         name: String,

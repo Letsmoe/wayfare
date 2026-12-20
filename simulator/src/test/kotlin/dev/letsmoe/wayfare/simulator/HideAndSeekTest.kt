@@ -54,7 +54,12 @@ class HideAndSeekTest {
 
         val answers = table.automate("alice", Berlin.hackescherMarkt)
         assertEquals(listOf<StepResult>(StepResult.Accepted), answers)
-        val question = game("carol").widget("questions")!!["items"].table!!.items.first() as Value.Table
+        val question =
+            game("carol")
+                .widget("questions")!!["items"]
+                .table!!
+                .items
+                .first() as Value.Table
         assertEquals("yes", question["answer"].text, "Hackescher Markt is within 1 km of Alexanderplatz")
 
         val aliceOffer = game("alice").widget("hand")
@@ -72,16 +77,31 @@ class HideAndSeekTest {
         table.advance(30 * minute)
         table.act("carol", "ask", mapOf("question" to "radius:500"), Berlin.ostkreuz)
         table.automate("alice", Berlin.potsdamerPlatz)
-        val offer = game("alice").widget("hand")!!["cards"].table!!.items.map { (it as Value.Table)["uid"].text!! }
+        val offer =
+            game("alice")
+                .widget("hand")!!["cards"]
+                .table!!
+                .items
+                .map { (it as Value.Table)["uid"].text!! }
         assertEquals(StepResult.Accepted, table.teamAct("alice", "keep", mapOf("cards" to listOf(offer.first()))))
 
         table.advance(45 * minute)
         assertEquals(StepResult.Accepted, table.act("carol", "found", emptyMap(), Berlin.potsdamerPlatz))
-        val claim = game("alice").widget("claims")!!["items"].table!!.items.first() as Value.Table
+        val claim =
+            game("alice")
+                .widget("claims")!!["items"]
+                .table!!
+                .items
+                .first() as Value.Table
         assertEquals(StepResult.Accepted, table.act("bob", "claim_accept", mapOf("claim" to claim["id"].text)))
 
         table.automate("alice", Berlin.potsdamerPlatz)
-        val board = game("carol").widget("scoreboard")!!["rows"].table!!.items.first() as Value.Table
+        val board =
+            game("carol")
+                .widget("scoreboard")!!["rows"]
+                .table!!
+                .items
+                .first() as Value.Table
         val seekTime = 45 * minute
         assertTrue(board["score"].long!! >= seekTime, "score includes the 45 minutes of seeking: $board")
         assertEquals("red", board["team"].text)
