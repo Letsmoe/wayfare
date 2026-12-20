@@ -159,11 +159,12 @@ events as fallback**
 - Grants need no extra channel. "First grant in log order" resolves races the
   same way on every phone. The creator never learns other teams' keys.
 
-**No in-app QR scanner**
+**In-app QR scanner: CameraX and ZXing core**
 
-- The QR holds the web invite link, which every phone camera app opens.
-- A scanner would need CameraX plus ZXing's Android library, last released in
-  2021, for no gain.
+- "Scan QR code" opens the camera in the app and joins the game it reads.
+  Pointing players to their camera app was clumsy.
+- ZXing's core library decodes the camera's brightness plane. It is Apache-2.0
+  and needs no Google Play Services, unlike ML Kit's scanner.
 
 **Proof photos inline**
 

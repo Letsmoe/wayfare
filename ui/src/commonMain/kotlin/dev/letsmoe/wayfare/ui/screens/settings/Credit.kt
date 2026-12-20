@@ -26,5 +26,6 @@ internal val Credits: List<Credit> =
         Credit("Map display", "BSD-3-Clause", "MapLibre and MapLibre Compose.", "https://maplibre.org"),
         Credit("Game rules", "MIT", "Games run on Lua, embedded in the app.", "https://www.lua.org/license.html"),
         Credit("Icons", "MIT", "Phosphor Icons.", "https://phosphoricons.com"),
+        Credit("QR scanning", "Apache-2.0", "ZXing core and AndroidX CameraX.", "https://github.com/zxing/zxing"),
         Credit("QR codes", "MIT", "QR Code generator library by Project Nayuki.", "https://www.nayuki.io/page/qr-code-generator-library"),
     )

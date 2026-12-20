@@ -12,13 +12,13 @@ import android.graphics.Matrix
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import dev.letsmoe.wayfare.app.location.LocationTracker
+import dev.letsmoe.wayfare.app.scan.QrScanActivity
 import dev.letsmoe.wayfare.session.model.LatLon
 import dev.letsmoe.wayfare.ui.platform.PermissionState
 import dev.letsmoe.wayfare.ui.platform.Platform
@@ -79,13 +79,14 @@ class AndroidPlatform(
         return withContext(Dispatchers.Default) { compress(file) }
     }
 
-    /**
-     * Phones' cameras already read QR codes and open links, and an invite QR holds a web link that
-     * opens Wayfare. So the app points the player there instead of shipping its own scanner.
-     */
+    private var pendingScan: CompletableDeferred<String?>? = null
+    private val scanLauncher = activity.registerForActivityResult(QrScanActivity.Contract()) { text -> pendingScan?.complete(text) }
+
     override suspend fun scanQrCode(): String? {
-        Toast.makeText(activity, "Scan the code with your camera app; it opens Wayfare.", Toast.LENGTH_LONG).show()
-        return null
+        val result = CompletableDeferred<String?>()
+        pendingScan = result
+        scanLauncher.launch(Unit)
+        return result.await()
     }
 
     override fun share(text: String) {
