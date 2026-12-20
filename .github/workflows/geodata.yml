@@ -76,6 +76,16 @@ jobs:
           pattern: geodata-*
           path: out
           merge-multiple: true
+      - name: Keep countries built by earlier runs
+        # A run may build only some countries; the index must still list all published ones.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p earlier
+          gh release download geodata -p '*.meta.json' -D earlier 2>/dev/null || true
+          for meta in earlier/*.meta.json; do
+            [ -e "$meta" ] && [ ! -e "out/$(basename "$meta")" ] && cp "$meta" out/
+          done
       - name: Write the index
         run: python tools/geodata/index.py out "https://github.com/${{ github.repository }}/releases/download/geodata"
       - name: Publish as the geodata release
@@ -84,4 +94,4 @@ jobs:
         run: |
           gh release view geodata > /dev/null 2>&1 || gh release create geodata --title "Map data" \
             --notes "Stations, places and region outlines for Wayfare, built monthly from OpenStreetMap. ODbL 1.0, © OpenStreetMap contributors."
-          gh release upload geodata out/*.json.gz out/index.json --clobber
+          gh release upload geodata out/*.json.gz out/*.meta.json out/index.json --clobber
