@@ -1,0 +1,103 @@
+-- One row per game this phone knows. game_key is encrypted by the platform (see KeyCipher).
+CREATE TABLE IF NOT EXISTS game (
+    game_id TEXT NOT NULL PRIMARY KEY,
+    game_key BLOB NOT NULL,
+    relays TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    game_type TEXT NOT NULL,
+    phase TEXT NOT NULL
+);
+
+-- Signed inner events (JSON), both scopes. Never encrypted: the database lives in app storage.
+CREATE TABLE IF NOT EXISTS event (
+    game_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    json TEXT NOT NULL,
+    PRIMARY KEY (game_id, event_id)
+);
+
+CREATE TABLE IF NOT EXISTS team_key (
+    game_id TEXT NOT NULL,
+    team_id TEXT NOT NULL,
+    key_material BLOB NOT NULL,
+    PRIMARY KEY (game_id, team_id)
+);
+
+CREATE TABLE IF NOT EXISTS cursor (
+    game_id TEXT NOT NULL PRIMARY KEY,
+    epoch_seconds INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS seen_feed (
+    game_id TEXT NOT NULL,
+    entry_id TEXT NOT NULL,
+    PRIMARY KEY (game_id, entry_id)
+);
+
+-- Sealed outer events waiting for relays; acked_relays is a newline-separated list.
+CREATE TABLE IF NOT EXISTS outbox (
+    game_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    json TEXT NOT NULL,
+    enqueued_at INTEGER NOT NULL,
+    acked_relays TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (game_id, event_id)
+);
+
+games:
+SELECT * FROM game ORDER BY created_at DESC;
+
+gameById:
+SELECT * FROM game WHERE game_id = ?;
+
+upsertGame:
+INSERT OR REPLACE INTO game VALUES (?, ?, ?, ?, ?, ?, ?);
+
+deleteGame {
+    DELETE FROM game WHERE game_id = :gameId;
+    DELETE FROM event WHERE game_id = :gameId;
+    DELETE FROM team_key WHERE game_id = :gameId;
+    DELETE FROM cursor WHERE game_id = :gameId;
+    DELETE FROM seen_feed WHERE game_id = :gameId;
+    DELETE FROM outbox WHERE game_id = :gameId;
+}
+
+events:
+SELECT json FROM event WHERE game_id = ?;
+
+insertEvent:
+INSERT OR IGNORE INTO event VALUES (?, ?, ?);
+
+teamKeys:
+SELECT team_id, key_material FROM team_key WHERE game_id = ?;
+
+upsertTeamKey:
+INSERT OR REPLACE INTO team_key VALUES (?, ?, ?);
+
+cursorOf:
+SELECT epoch_seconds FROM cursor WHERE game_id = ?;
+
+upsertCursor:
+INSERT OR REPLACE INTO cursor VALUES (?, ?);
+
+seenFeed:
+SELECT entry_id FROM seen_feed WHERE game_id = ?;
+
+insertSeen:
+INSERT OR IGNORE INTO seen_feed VALUES (?, ?);
+
+outboxEntries:
+SELECT * FROM outbox WHERE game_id = ? ORDER BY enqueued_at;
+
+insertOutbox:
+INSERT OR IGNORE INTO outbox (game_id, event_id, json, enqueued_at) VALUES (?, ?, ?, ?);
+
+ackedRelays:
+SELECT acked_relays FROM outbox WHERE game_id = ? AND event_id = ?;
+
+setAckedRelays:
+UPDATE outbox SET acked_relays = ? WHERE game_id = ? AND event_id = ?;
+
+deleteOutbox:
+DELETE FROM outbox WHERE game_id = ? AND event_id = ?;

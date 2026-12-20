@@ -299,18 +299,33 @@ internal class LiveGameSession(
 
     private fun myTeam(): String? = screenFlow.value?.myTeam
 
+    /** Grant events for [team] in log order; the first one is the team's key. */
+    private fun grantsFor(team: String): List<LogEvent> =
+        log.values
+            .filter {
+                it.type == InnerEvents.TYPE_TEAM_KEY_GRANT && it.body.table
+                    ?.get("team")
+                    ?.text == team
+            }.sortedBy { it.orderKey }
+
+    /** The key in [grant] addressed to this player, if any. */
+    private fun keyFrom(grant: LogEvent): ByteArray? {
+        val sealed =
+            grant.body.table
+                ?.get("keys")
+                ?.table
+                ?.get(me)
+                ?.text ?: return null
+        return runCatching { TeamKeyGrants.decrypt(sealed, identity, grant.author) }.getOrNull()
+    }
+
     /**
      * Team keys travel as grants in the game log. If several members raced to create one, the first
      * grant in log order wins on every phone. A new key means the private state must be recomputed.
      */
     private suspend fun applyTeamKeyGrants() {
         val team = currentTeam() ?: return
-        val grant =
-            log.values
-                .filter { it.type == InnerEvents.TYPE_TEAM_KEY_GRANT && it.body.table?.get("team")?.text == team }
-                .minByOrNull { it.orderKey } ?: return
-        val sealed = grant.body.table?.get("keys")?.table?.get(me)?.text ?: return
-        val key = runCatching { TeamKeyGrants.decrypt(sealed, identity, grant.author) }.getOrNull() ?: return
+        val key = grantsFor(team).firstOrNull()?.let(::keyFrom) ?: return
         if (teamKeyBytes[team]?.contentEquals(key) == true) return
         teamKeyBytes = teamKeyBytes + (team to key)
         store.saveTeamKey(gameId, team, key)
@@ -325,18 +340,28 @@ internal class LiveGameSession(
         return view["team"].text
     }
 
-    private suspend fun maybeIssueTeamKey(screen: GameScreen) {
-        if (grantSent || screen.phase != Phase.Running) return
-        val team = screen.myTeam ?: return
-        val granted = log.values.any { it.type == InnerEvents.TYPE_TEAM_KEY_GRANT && it.body.table?.get("team")?.text == team }
-        if (granted) return
+    /**
+     * The team whose key this phone should create now, or null. The member with the lowest id
+     * creates it; anyone does if that member stays silent for a minute after the start.
+     */
+    private fun teamNeedingKey(screen: GameScreen): String? {
+        val team = screen.myTeam?.takeIf { !grantSent && screen.phase == Phase.Running } ?: return null
+        if (grantsFor(team).isNotEmpty()) return null
         val members = screen.players.filter { it.team == team }.map { it.id }
-        val startedAt = log.values.firstOrNull { it.type == "start" }?.hlc?.millis ?: return
-        // The member with the lowest id issues the key; anyone does if that member stays silent.
+        val startedAt =
+            log.values
+                .firstOrNull { it.type == "start" }
+                ?.hlc
+                ?.millis ?: return null
         val myTurn = members.minOrNull() == me || services.now() - startedAt > TEAM_KEY_FALLBACK_MS
-        if (!myTurn) return
+        return team.takeIf { myTurn }
+    }
+
+    private suspend fun maybeIssueTeamKey(screen: GameScreen) {
+        val team = teamNeedingKey(screen) ?: return
         grantSent = true
         val key = KeyPair.generate().secretKey
+        val members = screen.players.filter { it.team == team }.map { it.id }
         val keys = members.associateWith { member -> TeamKeyGrants.encrypt(key, identity, member) }
         publish(InnerEvents.TYPE_TEAM_KEY_GRANT, tableOf("team" to team, "keys" to keys))
     }
@@ -377,9 +402,18 @@ internal class LiveGameSession(
                     ownOutcomes[eventId] = outcome
                     ActionResult.Done
                 }
-                is StepResult.Rejected -> ActionResult.Refused(outcome.reason)
-                is StepResult.Failed -> ActionResult.Refused("the game script failed: ${outcome.message.take(MESSAGE_LIMIT)}")
-                null -> ActionResult.Unavailable("the game is still loading")
+
+                is StepResult.Rejected -> {
+                    ActionResult.Refused(outcome.reason)
+                }
+
+                is StepResult.Failed -> {
+                    ActionResult.Refused("the game script failed: ${outcome.message.take(MESSAGE_LIMIT)}")
+                }
+
+                null -> {
+                    ActionResult.Unavailable("the game is still loading")
+                }
             }
         }
 
@@ -423,13 +457,15 @@ internal class LiveGameSession(
         val actions = (current.automate(me, now, device) as? Value.Table)?.items.orEmpty().mapNotNull { it.table }
         val teammates = screen.players.filter { it.team == screen.myTeam }.map { it.id }
         val first = teammates.minOrNull() == me
-        for (action in actions) {
-            val key = ValueCodec.encode(action).toHex()
-            val seenAt = automationFirstSeen.getOrPut(key) { now }
-            val sentAt = automationSent[key]
-            if (sentAt != null && now - sentAt < AUTOMATION_REPEAT_MS) continue
-            if (!first && now - seenAt < AUTOMATION_BACKUP_MS) continue
-            automationSent[key] = now
+        val due =
+            actions.filter { action ->
+                val key = ValueCodec.encode(action).toHex()
+                val seenAt = automationFirstSeen.getOrPut(key) { now }
+                val recentlySent = automationSent[key]?.let { now - it < AUTOMATION_REPEAT_MS } == true
+                val myTurn = first || now - seenAt >= AUTOMATION_BACKUP_MS
+                (!recentlySent && myTurn).also { if (it) automationSent[key] = now }
+            }
+        for (action in due) {
             val name = action["action"].text ?: continue
             publish("action", tableOf("name" to name, "args" to (action["args"].table ?: Value.Empty)))
         }
@@ -531,7 +567,12 @@ internal class LiveGameSession(
         if (undone.isNotEmpty()) {
             corrections =
                 undone.map { (id, reason) ->
-                    val name = log[id]?.body?.table?.get("name")?.text ?: "your action"
+                    val name =
+                        log[id]
+                            ?.body
+                            ?.table
+                            ?.get("name")
+                            ?.text ?: "your action"
                     "Something happened earlier that you had not seen yet: “$name” was undone ($reason)."
                 }
             correctionsShownAt = now
@@ -571,7 +612,13 @@ internal class LiveGameSession(
 
     private suspend fun saveRecordIfChanged(screen: GameScreen) {
         val phase = screen.phase.name.lowercase()
-        val gameType = (genesis?.body?.table?.get("main")?.text ?: record.gameType)
+        val gameType = (
+            genesis
+                ?.body
+                ?.table
+                ?.get("main")
+                ?.text ?: record.gameType
+        )
         if (record.phase == phase && record.name == screen.gameName && record.gameType == gameType) return
         record = record.copy(phase = phase, name = screen.gameName, gameType = gameType)
         store.saveGame(record)

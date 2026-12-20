@@ -53,9 +53,10 @@ internal object Chunks {
 
         /** Adds a chunk; returns the whole event once every chunk arrived and it verifies. */
         fun add(chunk: NostrEvent): NostrEvent? {
-            val wholeId = chunk.tagValues("m").firstOrNull() ?: return null
-            val index = chunk.tagValues("i").firstOrNull()?.toIntOrNull() ?: return null
-            val count = chunk.tagValues("n").firstOrNull()?.toIntOrNull() ?: return null
+            val wholeId = chunk.tagValues("m").firstOrNull()
+            val index = chunk.tagValues("i").firstOrNull()?.toIntOrNull()
+            val count = chunk.tagValues("n").firstOrNull()?.toIntOrNull()
+            if (wholeId == null || index == null || count == null) return null
             val parts = pending.getOrPut(wholeId) { mutableMapOf() }
             parts[index] = chunk.content
             if (parts.size < count) return null

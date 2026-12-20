@@ -149,7 +149,13 @@ open class TwoPhonesTest {
                 benGame.screen.awaitThat { screen ->
                     screen.widgets.filterIsInstance<Widget.Questions>().any { q -> q.items.any { it.answer != null } }
                 }
-            val answer = answered.widgets.filterIsInstance<Widget.Questions>().first().items.first().answer
+            val answer =
+                answered.widgets
+                    .filterIsInstance<Widget.Questions>()
+                    .first()
+                    .items
+                    .first()
+                    .answer
             assertEquals("yes", answer)
             assertTrue(benPhone.notifications.isNotEmpty(), "the seeker was notified")
         }

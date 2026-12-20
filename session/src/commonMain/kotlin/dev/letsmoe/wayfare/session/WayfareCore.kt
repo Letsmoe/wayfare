@@ -94,7 +94,7 @@ public class WayfareCore(
             try {
                 Invite.decode(invite.trim())
             } catch (error: InviteFormatException) {
-                throw InvalidInviteException(error.message ?: "this is not a Wayfare invite")
+                throw InvalidInviteException(error.message ?: "this is not a Wayfare invite", error)
             }
         if (decoded.isExpired(services.now() / MILLIS)) throw InvalidInviteException("this invite has expired")
         val gameId = GameKeys.fromSecret(decoded.gameSecret).gameId

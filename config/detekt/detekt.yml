@@ -10,6 +10,7 @@ complexity:
     allowedFunctionsPerFile: 25
     allowedFunctionsPerClass: 20
     allowedFunctionsPerObject: 20
+    allowedFunctionsPerInterface: 20
     ignorePrivate: true
   CyclomaticComplexMethod:
     # A `when` that maps one value per branch is easy to read however many branches it has.

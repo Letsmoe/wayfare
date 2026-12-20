@@ -68,7 +68,8 @@ public data class TeamDraft(
 
 public class InvalidInviteException(
     message: String,
-) : Exception(message)
+    cause: Throwable? = null,
+) : Exception(message, cause)
 
 /** One game on this phone: its live screen, and what the player can do in it. */
 public interface GameSession {
