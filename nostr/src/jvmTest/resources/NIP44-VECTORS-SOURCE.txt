@@ -1,0 +1,8 @@
+nip44.vectors.json is the official NIP-44 v2 test vector file, copied unmodified.
+
+Source:  https://github.com/paulmillr/nip44 (nip44.vectors.json, branch main)
+Spec:    https://github.com/nostr-protocol/nips/blob/master/44.md
+License: the paulmillr/nip44 repository carries no license file of its own. The vectors are the
+         reference data of NIP-44, and the nostr-protocol/nips repository states that all NIPs are
+         public domain. They are included here only as test data.
+Copied:  2026-12-20

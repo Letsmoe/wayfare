@@ -84,3 +84,48 @@ events as fallback**
 - Chat apps do not make a custom URI scheme clickable.
 - The game secret stays in the URL fragment, which browsers never send to the
   server.
+
+**Outer event kind: 4247**
+
+- A regular-range kind (1000–9999), so relays store every event and do not
+  replace one with another.
+- Checked on 2026-12-20 against the NIPs repository and the
+  nostr-protocol/registry-of-kinds `schema.yaml`: no NIP or registered kind
+  uses 4247, and the 4200–4300 neighbourhood is unused. It is kept in one
+  constant (`WAYFARE_KIND`) in case a relay or a registry entry ever collides.
+- It is not Marmot's 445, for the reason given above.
+
+**Game keys: separate HKDF-SHA256 outputs per purpose**
+
+- `game_id`, `k_enc` and `k_tag` are expanded from the game secret with
+  distinct labels, so knowing one reveals nothing about the others.
+- `k_enc` and `k_team` are turned into NIP-44 conversation keys with
+  HKDF-extract (salt `nip44-v2`), exactly as for a key from ECDH. The standard
+  NIP-44 code and its published test vectors therefore cover the envelope.
+
+**Team events: team ciphertext inside the game ciphertext**
+
+- A team event is encrypted for the team first, then wrapped in a small JSON
+  layer and encrypted for the game. A relay sees no difference between team
+  and game events, and a game member from another team sees only that it cannot
+  read the event.
+- The inner event's signature is checked after decryption. The outer
+  signature is not trusted: anyone holding the game key can forge it.
+
+**Relay client: own connection and pool, websocket behind an interface**
+
+- The websocket sits behind `RelayTransport`, so tests run the real client
+  code against an in-memory relay, with a few tests over real Ktor sockets.
+- Every relay is used for everything: publish goes to all, subscriptions run on
+  all with duplicates removed, fetches page back with `until` on each relay and
+  merge. A `duplicate:` answer counts as success. `rate-limited:` is waited out
+  with a growing delay and retried twice before it is reported.
+
+**Outbox: done at two acknowledgements, retried per relay**
+
+- An event leaves the queue once two relays have it (or all relays, if fewer
+  than two are configured). Relays that missed it are not retried after that;
+  peers' backfill covers the gap. This differs slightly from the architecture
+  text, which says each relay is retried until it acks.
+- Backoff is tracked per relay, not per event, so one dead relay costs one
+  timeout per pass, not one per queued event.
