@@ -21,4 +21,11 @@ include(
     ":engine",
     ":lua",
     ":lua-native-android",
+    ":games",
+    ":simulator",
+    ":session",
+    ":storage",
+    ":nostr",
+    ":ui",
+    ":android-app",
 )

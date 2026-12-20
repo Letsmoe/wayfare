@@ -9,7 +9,11 @@ import dev.letsmoe.wayfare.nostr.KeyPair
 import dev.letsmoe.wayfare.nostr.RelayTransport
 import dev.letsmoe.wayfare.session.store.GameRecord
 import dev.letsmoe.wayfare.session.store.GameStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -34,7 +38,9 @@ public class WayfareCore(
     private val gamesFlow = MutableStateFlow<List<GameSummary>>(emptyList())
     private val relaysFlow = MutableStateFlow(DEFAULT_RELAYS)
     private val sessions = mutableMapOf<String, LiveGameSession>()
+    private var records = emptyMap<String, GameRecord>()
     private val lock = Mutex()
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override val profile: StateFlow<Profile> get() = profileFlow
     override val games: StateFlow<List<GameSummary>> get() = gamesFlow
@@ -118,8 +124,15 @@ public class WayfareCore(
         return gameId
     }
 
-    override fun session(gameId: String): GameSession =
-        sessions[gameId] ?: error("game $gameId is not open; call open() or resumeActiveGames() first")
+    /** The session of a stored game; one that is not open yet connects in the background. */
+    override fun session(gameId: String): GameSession {
+        sessions[gameId]?.let { return it }
+        val record = checkNotNull(records[gameId]) { "no game $gameId" }
+        val session = newSession(record)
+        sessions[gameId] = session
+        background.launch { session.connect() }
+        return session
+    }
 
     /** The session of a stored game, starting it if needed. */
     public suspend fun open(gameId: String): GameSession = open(checkNotNull(store.game(gameId)) { "no game $gameId" })
@@ -132,8 +145,14 @@ public class WayfareCore(
 
     private suspend fun open(record: GameRecord): LiveGameSession {
         lock.withLock { sessions[record.gameId] }?.let { return it }
-        val session =
-            LiveGameSession(
+        val session = newSession(record)
+        lock.withLock { sessions[record.gameId] = session }
+        session.connect()
+        return session
+    }
+
+    private fun newSession(record: GameRecord): LiveGameSession =
+        LiveGameSession(
                 record = record,
                 identity = identity,
                 playerName = { profileFlow.value.name.ifBlank { "Player" } },
@@ -142,16 +161,13 @@ public class WayfareCore(
                 scripts = scripts,
                 transport = transport,
                 webLinkBase = webLinkBase,
-                onRecordChanged = { refreshGames() },
-            )
-        lock.withLock { sessions[record.gameId] = session }
-        session.connect()
-        return session
-    }
+            onRecordChanged = { refreshGames() },
+        )
 
     private suspend fun refreshGames() {
-        gamesFlow.value =
-            store.games().map { GameSummary(it.gameId, it.name, it.gameType, it.createdAt, it.phase) }
+        val stored = store.games()
+        records = stored.associateBy { it.gameId }
+        gamesFlow.value = stored.map { GameSummary(it.gameId, it.name, it.gameType, it.createdAt, it.phase) }
     }
 
     public companion object {
