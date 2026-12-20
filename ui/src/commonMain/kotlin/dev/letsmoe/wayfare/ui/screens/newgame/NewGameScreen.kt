@@ -85,6 +85,7 @@ fun gameIcon(game: BuiltInGame): ImageVector =
     when (game) {
         BuiltInGames.hideAndSeek -> WayfareIcons.Seek
         BuiltInGames.claimTheMap -> WayfareIcons.Map
+        BuiltInGames.race -> WayfareIcons.Flag
         else -> WayfareIcons.Grid
     }
 
@@ -118,6 +119,7 @@ fun NewGameSetupPage(
             when (game) {
                 BuiltInGames.hideAndSeek -> HideAndSeekForm(state, myLocation, viewModel)
                 BuiltInGames.claimTheMap -> ClaimTheMapForm(state, myLocation, viewModel)
+                BuiltInGames.race -> RaceForm(state, myLocation, viewModel)
                 else -> BingoForm(state, viewModel)
             }
         }

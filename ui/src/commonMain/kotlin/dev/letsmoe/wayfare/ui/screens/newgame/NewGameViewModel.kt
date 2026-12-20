@@ -2,6 +2,7 @@ package dev.letsmoe.wayfare.ui.screens.newgame
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.letsmoe.wayfare.engine.Value
 import dev.letsmoe.wayfare.games.BuiltInGame
 import dev.letsmoe.wayfare.games.BuiltInGames
 import dev.letsmoe.wayfare.session.CreateGameRequest
@@ -31,6 +32,7 @@ data class NewGameState(
     val hideAndSeek: HideAndSeekSettings = HideAndSeekSettings(),
     val claimTheMap: ClaimTheMapSettings = ClaimTheMapSettings(),
     val bingo: BingoSettings = BingoSettings(),
+    val race: RaceSettings = RaceSettings(),
     val stations: Load<List<Station>> = Load.Idle,
     /** The region levels of the play area; both games that use regions share them, as only one is being set up. */
     val regionLevels: Load<List<RegionLevel>> = Load.Idle,
@@ -51,17 +53,34 @@ data class NewGameState(
         get() =
             when (game) {
                 BuiltInGames.hideAndSeek -> hideAndSeek.area.area
+
                 BuiltInGames.claimTheMap -> claimTheMap.area.area
+
+                // A preset has an area of its own, which does not depend on what was drawn before.
+                BuiltInGames.race -> race.preset?.area ?: race.area.area
+
                 else -> null
             }
 
     /** The region level in use: the player's choice, or the default of what the area offers. */
     val regionLevel: Int?
         get() {
+            fixedRegionLevel?.let { return it }
             val levels = regionLevels.valueOrNull ?: return null
-            val chosen = if (game == BuiltInGames.hideAndSeek) hideAndSeek.districtLevel else claimTheMap.regionLevel
+            val chosen =
+                when (game) {
+                    BuiltInGames.hideAndSeek -> hideAndSeek.districtLevel
+                    BuiltInGames.race -> race.regionLevel
+                    else -> claimTheMap.regionLevel
+                }
             return RegionLevels.effective(chosen, levels, area?.spanMeters)
         }
+
+    /** The level a race preset is made of; the player does not choose it. */
+    val fixedRegionLevel: Int? get() = if (game == BuiltInGames.race) race.preset?.level else null
+
+    /** The zones, finish and start of the race being set up; see [RaceSetup]. */
+    val raceSetup: RaceSetup get() = RaceSetup.of(race, regions.valueOrNull.orEmpty(), here)
 
     /** Whether the setup form is complete enough to go on to the teams. */
     val canContinue: Boolean
@@ -74,7 +93,11 @@ data class NewGameState(
                 }
 
                 BuiltInGames.claimTheMap -> {
-                    area != null && regions.valueOrNull?.isNotEmpty() == true
+                    area != null && regions.valueOrNull?.let(claimTheMap::claimable)?.isNotEmpty() == true
+                }
+
+                BuiltInGames.race -> {
+                    area != null && raceSetup.isReady
                 }
 
                 BuiltInGames.bingo -> {
@@ -130,6 +153,7 @@ class NewGameViewModel(
                     it.copy(
                         hideAndSeek = it.hideAndSeek.copy(area = it.hideAndSeek.area.withDefaultPlace(places)),
                         claimTheMap = it.claimTheMap.copy(area = it.claimTheMap.area.withDefaultPlace(places)),
+                        race = it.race.copy(area = it.race.area.withDefaultPlace(places)),
                     )
                 }
                 if (mutableState.value.area != before) refetch(immediately = true)
@@ -168,6 +192,27 @@ class NewGameViewModel(
         when {
             before.area.area != after.area.area -> refetch()
             before.regionLevel != after.regionLevel -> refetchRegions(immediately = true)
+        }
+    }
+
+    fun updateRace(change: (RaceSettings) -> RaceSettings) {
+        val before = mutableState.value
+        mutableState.update { it.copy(race = change(it.race)) }
+        val after = mutableState.value
+        when {
+            before.race.preset != after.race.preset -> {
+                // Regions fetched for the old source are not the new one's zones.
+                mutableState.update { it.copy(regions = Load.Idle) }
+                refetchRegions(immediately = true)
+            }
+
+            before.race.area.area != after.race.area.area -> {
+                refetch()
+            }
+
+            before.race.regionLevel != after.race.regionLevel -> {
+                refetchRegions(immediately = true)
+            }
         }
     }
 
@@ -246,7 +291,8 @@ class NewGameViewModel(
                     levelsArea = null
                     return@launch
                 }
-                val levels = levelsFor(area) ?: return@launch
+                // A preset knows its level; the other cases look at what the area offers.
+                if (mutableState.value.fixedRegionLevel == null && levelsFor(area) == null) return@launch
                 val level = mutableState.value.regionLevel
                 if (level == null) {
                     // The area has no regions at any level.
@@ -292,7 +338,7 @@ class NewGameViewModel(
         private fun usesRegions(state: NewGameState): Boolean =
             when (state.game) {
                 BuiltInGames.hideAndSeek -> state.hideAndSeek.includeDistricts
-                BuiltInGames.claimTheMap -> true
+                BuiltInGames.claimTheMap, BuiltInGames.race -> true
                 else -> false
             }
 
@@ -303,6 +349,7 @@ class NewGameViewModel(
                 when (game) {
                     BuiltInGames.hideAndSeek -> hideAndSeekParams(state)
                     BuiltInGames.claimTheMap -> claimTheMapParams(state)
+                    BuiltInGames.race -> raceParams(state)
                     BuiltInGames.bingo -> bingoParams(state)
                     else -> null
                 } ?: return null
@@ -329,9 +376,27 @@ class NewGameViewModel(
         private fun claimTheMapParams(state: NewGameState) =
             state.claimTheMap.let { settings ->
                 val area = state.area
-                val regions = state.regions.valueOrNull
+                val regions = state.regions.valueOrNull?.let(settings::claimable)
                 if (area == null || regions == null) null else GameSetup.claimTheMap(area, regions, settings.durationMinutes.toLong())
             }
+
+        private fun raceParams(state: NewGameState): Value.Table? {
+            val setup = state.raceSetup
+            val finishZone = setup.finishZone ?: return null
+            val finish = setup.finish ?: return null
+            if (state.area == null || !setup.isReady) return null
+            return GameSetup.race(
+                zones = setup.zones.zones,
+                finishZone = finishZone,
+                finish = finish.position,
+                finishRadiusMeters = state.race.finishRadiusMeters.toLong(),
+                start = setup.start?.position,
+                startName = setup.start?.name,
+                finishName = finish.name,
+                durationMinutes = state.race.durationMinutes.toLong(),
+                deck = state.race.deck.id,
+            )
+        }
 
         private fun bingoParams(state: NewGameState) =
             GameSetup.bingo(
@@ -347,4 +412,5 @@ private fun NewGameState.withCenterIfUnset(center: LatLon): NewGameState =
         here = center,
         hideAndSeek = hideAndSeek.copy(area = hideAndSeek.area.withCenterIfUnset(center)),
         claimTheMap = claimTheMap.copy(area = claimTheMap.area.withCenterIfUnset(center)),
+        race = race.copy(area = race.area.withCenterIfUnset(center)),
     )

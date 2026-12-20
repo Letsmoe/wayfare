@@ -153,7 +153,7 @@ fun ClaimTheMapForm(
     viewModel: NewGameViewModel,
 ) {
     val settings = state.claimTheMap
-    val scene = playAreaScene(state.area, regions = state.regions.valueOrNull.orEmpty(), me = myLocation)
+    val scene = playAreaScene(state.area, regions = settings.claimable(state.regions.valueOrNull.orEmpty()), me = myLocation)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PlayAreaEditor(
             draft = settings.area,
@@ -183,8 +183,16 @@ fun ClaimTheMapForm(
                     loadingText = "Looking for regions...",
                     emptyText = "No regions are mapped here. Try a bigger area.",
                 ) { regions ->
-                    MutedText(if (regions.isEmpty()) "No regions found. Try a bigger area or size." else "${regions.size} regions to claim")
-                    RegionCounts.warning(regions.size)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Warning) }
+                    val claimable = settings.claimable(regions)
+                    MutedText(
+                        if (regions.isEmpty()) "No regions found. Try a bigger area or size." else "${claimable.size} regions to claim",
+                    )
+                    RegionCounts.warning(claimable.size)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Warning) }
+                    if (regions.size > ZoneGroupSettings.Count.first) {
+                        ZoneGroupingControls(regions, settings.grouping) { change ->
+                            viewModel.updateClaimTheMap { it.copy(grouping = change(it.grouping)) }
+                        }
+                    }
                 }
             }
         }
@@ -206,7 +214,7 @@ fun ClaimTheMapForm(
  * loaded regions are.
  */
 @Composable
-private fun RegionPicker(
+internal fun RegionPicker(
     levels: Load<List<RegionLevel>>,
     regions: Load<List<Region>>,
     selected: Int?,
@@ -233,7 +241,7 @@ private fun RegionPicker(
 }
 
 @Composable
-private fun MutedText(
+internal fun MutedText(
     text: String,
     modifier: Modifier = Modifier,
 ) {

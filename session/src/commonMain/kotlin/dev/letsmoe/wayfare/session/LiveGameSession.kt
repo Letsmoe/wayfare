@@ -470,10 +470,25 @@ internal class LiveGameSession(
                 val myTurn = first || now - seenAt >= AUTOMATION_BACKUP_MS
                 (!recentlySent && myTurn).also { if (it) automationSent[key] = now }
             }
-        for (action in due) {
-            val name = action["action"].text ?: continue
-            publish("action", tableOf("name" to name, "args" to (action["args"].table ?: Value.Empty)))
-        }
+        for (action in due) publishAutomation(action, location)
+    }
+
+    /**
+     * Publishes one automatic action. As for a player's action, the position goes along only when
+     * the rules ask for it, and an action that needs one waits until the phone has one.
+     */
+    private suspend fun publishAutomation(
+        action: Value.Table,
+        location: GeoPoint?,
+    ) {
+        val name = action["action"].text ?: return
+        val needsLocation = action["needs_location"] == Value.Bool(true)
+        if (needsLocation && location == null) return
+        publish(
+            "action",
+            tableOf("name" to name, "args" to (action["args"].table ?: Value.Empty)),
+            location = location.takeIf { needsLocation },
+        )
     }
 
     private fun sharePosition(

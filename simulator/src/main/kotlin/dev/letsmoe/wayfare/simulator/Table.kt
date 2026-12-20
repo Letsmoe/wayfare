@@ -91,7 +91,9 @@ class Table(
     ): List<StepResult> =
         device(player).automate(at).map { action ->
             val table = action as Value.Table
-            deliverAndCheck(device(player).act((table["action"] as Value.Text).value, table["args"]))
+            // Like the app: the position goes along only when the action asks for it.
+            val location = at.takeIf { table["needs_location"] == Value.Bool(true) }
+            deliverAndCheck(device(player).act((table["action"] as Value.Text).value, table["args"], location))
         }
 
     fun view(player: String): Value.Table = device(player).view()
