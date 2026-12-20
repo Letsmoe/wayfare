@@ -38,7 +38,15 @@ public object BuiltInGames {
             folder = "bingo",
         )
 
-    public val all: List<BuiltInGame> = listOf(hideAndSeek, claimTheMap, bingo)
+    public val race: BuiltInGame =
+        BuiltInGame(
+            id = "wayfare.race",
+            name = "Race",
+            tagline = "Unlock zones with challenges and cards, then race to the finish.",
+            folder = "race",
+        )
+
+    public val all: List<BuiltInGame> = listOf(hideAndSeek, claimTheMap, bingo, race)
 
     /**
      * The definition a new game of [game] carries in its genesis event: the game's modules and the
