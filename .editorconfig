@@ -9,7 +9,7 @@ indent_size = 4
 trim_trailing_whitespace = true
 
 [*.{kt,kts}]
-max_line_length = 120
+max_line_length = 140
 ktlint_code_style = ktlint_official
 # Composable functions are PascalCase.
 ktlint_function_naming_ignore_when_annotated_with = Composable

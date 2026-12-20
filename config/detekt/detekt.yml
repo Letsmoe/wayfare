@@ -2,9 +2,18 @@
 complexity:
   LongParameterList:
     # Compose functions and data-carrying constructors legitimately take many parameters.
-    functionThreshold: 8
-    constructorThreshold: 10
+    allowedFunctionParameters: 8
+    allowedConstructorParameters: 10
     ignoreDefaultParameters: true
+  TooManyFunctions:
+    # Small private helpers are encouraged; counting them penalises splitting long functions.
+    allowedFunctionsPerFile: 25
+    allowedFunctionsPerClass: 20
+    allowedFunctionsPerObject: 20
+    ignorePrivate: true
+  CyclomaticComplexMethod:
+    # A `when` that maps one value per branch is easy to read however many branches it has.
+    ignoreSimpleWhenEntries: true
 naming:
   FunctionNaming:
     # Composable functions are PascalCase by convention.
@@ -14,3 +23,11 @@ style:
     # Game rules, crypto and binary formats are full of meaningful literals; named constants are
     # used where a number has a name, not for every byte offset.
     active: false
+  MaxLineLength:
+    # Same limit as ktlint's official style (.editorconfig).
+    maxLineLength: 140
+  ReturnCount:
+    # Guard clauses ("return early when there is nothing to do") read better than nesting.
+    max: 4
+  ThrowsCount:
+    max: 4

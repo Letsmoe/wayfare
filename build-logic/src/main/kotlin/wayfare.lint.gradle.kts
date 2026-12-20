@@ -19,3 +19,18 @@ detekt {
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
     parallel = true
 }
+
+// In Kotlin Multiplatform modules the plain `detekt` task has no sources; analysis runs per source
+// set. Make `check` run all of them.
+tasks.matching { it.name == "check" }.configureEach {
+    dependsOn(
+        tasks.matching { task ->
+            task.name.startsWith("detekt") && task.name.endsWith("SourceSet") && !task.name.contains("Baseline")
+        },
+    )
+}
+
+// Generated sources (such as the bundled Lua) are not ours to lint.
+tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
+    exclude { it.file.path.contains("/build/") }
+}
