@@ -72,4 +72,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.sqldelight.android.driver)
+    implementation(libs.maplibre.compose.runtime.opengl.android)
 }
