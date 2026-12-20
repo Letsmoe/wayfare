@@ -17,12 +17,21 @@ public object ViewParser {
         view: Value.Table,
     ): GameScreen {
         val players =
-            view["players"].table?.fields.orEmpty().map { (id, record) ->
-                val fields = record.table
-                PlayerInfo(id, fields?.get("name")?.text ?: id.take(8), fields?.get("team")?.text)
-            }.sortedBy { it.name.lowercase() }
+            view["players"]
+                .table
+                ?.fields
+                .orEmpty()
+                .map { (id, record) ->
+                    val fields = record.table
+                    PlayerInfo(id, fields?.get("name")?.text ?: id.take(8), fields?.get("team")?.text)
+                }.sortedBy { it.name.lowercase() }
         val teamsById = view["teams"].table?.fields.orEmpty()
-        val order = view["team_order"].table?.items.orEmpty().mapNotNull { it.text }
+        val order =
+            view["team_order"]
+                .table
+                ?.items
+                .orEmpty()
+                .mapNotNull { it.text }
         val teams =
             order.mapNotNull { id ->
                 teamsById[id]?.table?.let { TeamInfo(id, it["name"].text ?: id, it["color"].text) }
@@ -37,8 +46,18 @@ public object ViewParser {
             creator = view["creator"].text,
             players = players,
             teams = teams,
-            widgets = view["widgets"].table?.items.orEmpty().mapNotNull { it.table?.let(::widget) },
-            feed = view["feed"].table?.items.orEmpty().mapNotNull { it.table?.let(::feedEntry) },
+            widgets =
+                view["widgets"]
+                    .table
+                    ?.items
+                    .orEmpty()
+                    .mapNotNull { it.table?.let(::widget) },
+            feed =
+                view["feed"]
+                    .table
+                    ?.items
+                    .orEmpty()
+                    .mapNotNull { it.table?.let(::feedEntry) },
             result = resultOf(view),
             share = share(view["share"].table),
         )
@@ -94,7 +113,11 @@ public object ViewParser {
             else -> null
         }
 
-    private fun list(value: Value): List<Value.Table> = value.table?.items.orEmpty().mapNotNull { it.table }
+    private fun list(value: Value): List<Value.Table> =
+        value.table
+            ?.items
+            .orEmpty()
+            .mapNotNull { it.table }
 
     private fun tone(text: String?): Tone =
         when (text) {
@@ -117,18 +140,26 @@ public object ViewParser {
             list(table["zones"]).mapNotNull { zone ->
                 val id = zone["id"].text ?: "zone"
                 when (zone["kind"].text) {
-                    "circle" ->
+                    "circle" -> {
                         latLon(zone["center"].table)?.let {
                             Zone.Circle(id, zone["label"].text, tone(zone["tone"].text), it, zone["radius_m"].long ?: 0)
                         }
+                    }
+
                     "area" -> {
                         val rings = list(zone["rings"]).map { ring -> ring.items.mapNotNull { latLon(it.table) } }
                         Zone.Area(id, zone["label"].text, tone(zone["tone"].text), rings, zone["owner"].text)
                     }
-                    else -> null
+
+                    else -> {
+                        null
+                    }
                 }
             }
-        val markers = list(table["markers"]).mapNotNull { marker -> latLon(marker)?.let { Marker(it, marker["label"].text, tone(marker["tone"].text)) } }
+        val markers =
+            list(table["markers"]).mapNotNull { marker ->
+                latLon(marker)?.let { Marker(it, marker["label"].text, tone(marker["tone"].text)) }
+            }
         val players =
             when (table["players"].text) {
                 "none" -> PlayerVisibility.None
@@ -154,19 +185,41 @@ public object ViewParser {
         val name = table["name"].text ?: return null
         val label = table["label"].text ?: name
         return when (table["kind"].text) {
-            "choice" ->
+            "choice" -> {
                 Field.Choice(
                     name,
                     label,
                     list(table["options"]).map { Option(it["value"], it["label"].text ?: it["value"].toString(), it["group"].text) },
                 )
-            "text" -> Field.Text(name, label)
-            "number" -> Field.Number(name, label, table["min"].long, table["max"].long)
-            "photo" -> Field.Photo(name, label)
-            "point" -> Field.Point(name, label)
-            "cards" -> Field.Cards(name, label, table["count"].long?.toInt())
-            "station" -> Field.Station(name, label)
-            else -> null
+            }
+
+            "text" -> {
+                Field.Text(name, label)
+            }
+
+            "number" -> {
+                Field.Number(name, label, table["min"].long, table["max"].long)
+            }
+
+            "photo" -> {
+                Field.Photo(name, label)
+            }
+
+            "point" -> {
+                Field.Point(name, label)
+            }
+
+            "cards" -> {
+                Field.Cards(name, label, table["count"].long?.toInt())
+            }
+
+            "station" -> {
+                Field.Station(name, label)
+            }
+
+            else -> {
+                null
+            }
         }
     }
 
@@ -190,7 +243,12 @@ public object ViewParser {
             answerEvent = table["answer_event"].text,
             onTime = table["on_time"].bool,
             answerable = table["answerable"].bool == true,
-            answers = table["answers"].table?.items.orEmpty().mapNotNull { it.text },
+            answers =
+                table["answers"]
+                    .table
+                    ?.items
+                    .orEmpty()
+                    .mapNotNull { it.text },
             fields = list(table["fields"]).mapNotNull(::field),
         )
 
