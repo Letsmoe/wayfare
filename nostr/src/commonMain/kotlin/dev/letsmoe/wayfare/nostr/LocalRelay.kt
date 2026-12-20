@@ -33,7 +33,12 @@ public class LocalRelay : RelayTransport {
         override val incoming: Flow<String> = toClient.receiveAsFlow()
 
         override suspend fun send(text: String) {
-            val message = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text).jsonArray }.getOrNull() ?: return
+            val message =
+                runCatching {
+                    kotlinx.serialization.json.Json
+                        .parseToJsonElement(text)
+                        .jsonArray
+                }.getOrNull() ?: return
             when (message.getOrNull(0)?.jsonPrimitive?.content) {
                 "EVENT" -> publish(NostrEvent.fromJson(message[1].toString()))
                 "REQ" -> request(message)
@@ -60,10 +65,11 @@ public class LocalRelay : RelayTransport {
             val matching =
                 lock.withLock {
                     subscriptions[id] = filters
-                    filters.flatMap { filter ->
-                        val hits = stored.values.filter(filter::matches).sortedByDescending { it.createdAt }
-                        filter.limit?.let { hits.take(it) } ?: hits
-                    }.distinctBy { it.id }
+                    filters
+                        .flatMap { filter ->
+                            val hits = stored.values.filter(filter::matches).sortedByDescending { it.createdAt }
+                            filter.limit?.let { hits.take(it) } ?: hits
+                        }.distinctBy { it.id }
                 }
             matching.forEach { reply(eventMessage(id, it)) }
             reply(JsonArray(listOf(JsonPrimitive("EOSE"), JsonPrimitive(id))))
@@ -82,7 +88,8 @@ public class LocalRelay : RelayTransport {
                 listOf(
                     JsonPrimitive("EVENT"),
                     JsonPrimitive(subscription),
-                    kotlinx.serialization.json.Json.parseToJsonElement(event.toJson()),
+                    kotlinx.serialization.json.Json
+                        .parseToJsonElement(event.toJson()),
                 ),
             )
 

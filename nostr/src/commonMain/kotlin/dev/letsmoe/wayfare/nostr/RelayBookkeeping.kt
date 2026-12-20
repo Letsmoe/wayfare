@@ -88,8 +88,7 @@ internal class PendingReplies {
     private val lock = Mutex()
     private val pending = mutableMapOf<String, CompletableDeferred<Reply>>()
 
-    suspend fun expect(eventId: String): CompletableDeferred<Reply> =
-        lock.withLock { pending.getOrPut(eventId) { CompletableDeferred() } }
+    suspend fun expect(eventId: String): CompletableDeferred<Reply> = lock.withLock { pending.getOrPut(eventId) { CompletableDeferred() } }
 
     suspend fun complete(
         eventId: String,
@@ -144,6 +143,5 @@ internal class RelayAuth(
     }
 
     /** Waits up to [timeout] for the relay to accept our response. */
-    suspend fun await(timeout: Duration): Boolean =
-        authenticated.value || withTimeoutOrNull(timeout) { authenticated.first { it } } == true
+    suspend fun await(timeout: Duration): Boolean = authenticated.value || withTimeoutOrNull(timeout) { authenticated.first { it } } == true
 }

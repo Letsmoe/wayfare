@@ -62,11 +62,9 @@ private fun JsonArray.stringOrEmpty(index: Int): String = getOrNull(index)?.json
 
 /** The text frames this client sends. */
 internal object ClientMessage {
-    fun event(event: NostrEvent): String =
-        array(JsonPrimitive("EVENT"), wireJson.encodeToJsonElement(NostrEvent.serializer(), event))
+    fun event(event: NostrEvent): String = array(JsonPrimitive("EVENT"), wireJson.encodeToJsonElement(NostrEvent.serializer(), event))
 
-    fun auth(event: NostrEvent): String =
-        array(JsonPrimitive("AUTH"), wireJson.encodeToJsonElement(NostrEvent.serializer(), event))
+    fun auth(event: NostrEvent): String = array(JsonPrimitive("AUTH"), wireJson.encodeToJsonElement(NostrEvent.serializer(), event))
 
     fun request(
         subscriptionId: String,

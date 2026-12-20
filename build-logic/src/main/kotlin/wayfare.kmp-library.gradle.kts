@@ -20,7 +20,10 @@ kotlin {
 
     android {
         namespace = "dev.letsmoe.wayfare." + project.name.replace("-", ".")
-        compileSdk = catalog.findVersion("android-compileSdk").get().requiredVersion.toInt()
+        // maplibre-compose 0.21 requires the 37.2 minor API level, as does android-app.
+        compileSdk {
+            version = release(catalog.findVersion("android-compileSdk").get().requiredVersion.toInt()) { minorApiLevel = 2 }
+        }
         minSdk = catalog.findVersion("android-minSdk").get().requiredVersion.toInt()
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
     }

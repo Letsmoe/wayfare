@@ -62,8 +62,7 @@ public data class Filter(
                 limit = json["limit"]?.jsonPrimitive?.intOrNull,
             )
 
-        private fun JsonObject.strings(key: String): List<String>? =
-            this[key]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }
+        private fun JsonObject.strings(key: String): List<String>? = this[key]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }
     }
 }
 
