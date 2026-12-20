@@ -1,7 +1,10 @@
 package dev.letsmoe.wayfare.ui.map
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateListOf
@@ -17,6 +20,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import dev.letsmoe.wayfare.session.model.LatLon
 import dev.letsmoe.wayfare.ui.theme.Accent
+import org.maplibre.compose.camera.CameraPosition
 import org.maplibre.compose.util.VisibleRegion
 import org.maplibre.spatialk.geojson.Position
 import kotlin.math.PI
@@ -33,46 +37,69 @@ private const val MIN_STEP_DP = 6f
 private const val TOLERANCE_DP = 3f
 
 /**
- * Catches one-finger drags over a map and draws them as a line, so a player can outline an area
- * freehand. While the finger moves the line is drawn in screen space; when it lifts, the line is
- * thinned (see [simplifyScreen]), turned into positions with [toPosition] and passed to [onStroke].
+ * Lets a player outline an area freehand: one finger draws a line, two fingers move and zoom the
+ * map. While the finger moves the line is drawn in screen space; when it lifts, the line is thinned
+ * (see [simplifyScreen]), turned into positions with [toPosition] and passed to [onStroke]. Once a
+ * second finger touches, that touch is a map move to its end and draws nothing.
  *
  * @param toPosition the map position at a fraction of the map's width and height (0..1 each).
+ * @param onMove two fingers moved: their centre went from one fraction of the map to another, and
+ *   their spread grew by a factor.
  */
 @Composable
 internal fun StrokeOverlay(
     toPosition: (Offset) -> LatLon?,
     onStroke: (List<LatLon>) -> Unit,
+    onMove: (from: Offset, to: Offset, zoom: Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val points = remember { mutableStateListOf<Offset>() }
     val currentToPosition = rememberUpdatedState(toPosition)
     val currentOnStroke = rememberUpdatedState(onStroke)
+    val currentOnMove = rememberUpdatedState(onMove)
     Canvas(
         modifier.fillMaxSize().pointerInput(Unit) {
             val minStep = MIN_STEP_DP.dp.toPx()
             val tolerance = TOLERANCE_DP.dp.toPx()
-            detectDragGestures(
-                onDragStart = { start ->
-                    points.clear()
-                    points += start
-                },
-                onDrag = { change, _ ->
-                    change.consume()
-                    if ((change.position - points.last()).getDistance() >= minStep) points += change.position
-                },
-                onDragEnd = {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                points.clear()
+                points += down.position
+                var drawing = true
+                do {
+                    val event = awaitPointerEvent()
+                    val pressed = event.changes.count { it.pressed }
+                    val width = size.width.toFloat()
+                    val height = size.height.toFloat()
+                    if (pressed >= 2) {
+                        drawing = false
+                        points.clear()
+                        val from = event.calculateCentroid(useCurrent = false)
+                        val to = event.calculateCentroid(useCurrent = true)
+                        if (from != Offset.Unspecified && to != Offset.Unspecified) {
+                            currentOnMove.value(
+                                Offset(from.x / width, from.y / height),
+                                Offset(to.x / width, to.y / height),
+                                event.calculateZoom(),
+                            )
+                        }
+                    } else if (drawing && pressed == 1) {
+                        val position = event.changes.first { it.pressed }.position
+                        if ((position - points.last()).getDistance() >= minStep) points += position
+                    }
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+                if (drawing && points.size >= 2) {
                     val width = size.width.toFloat()
                     val height = size.height.toFloat()
                     val line =
                         simplifyScreen(points.toList(), tolerance).mapNotNull { point ->
                             currentToPosition.value(Offset(point.x / width, point.y / height))
                         }
-                    points.clear()
                     currentOnStroke.value(line)
-                },
-                onDragCancel = { points.clear() },
-            )
+                }
+                points.clear()
+            }
         },
     ) {
         if (points.size < 2) return@Canvas
@@ -80,6 +107,50 @@ internal fun StrokeOverlay(
         path.moveTo(points.first().x, points.first().y)
         points.drop(1).forEach { path.lineTo(it.x, it.y) }
         drawPath(path, Accent, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+/**
+ * The camera after two fingers moved from [from] to [to] (fractions of the map) and spread by
+ * the factor [spread]: the map point that was under the fingers' centre stays under it, like the map's own
+ * gestures. Worked out in Web Mercator through [project], which maps a screen fraction to a position
+ * under the current camera.
+ */
+internal fun CameraPosition.movedByFingers(
+    from: Offset,
+    to: Offset,
+    spread: Float,
+    project: (Offset) -> LatLon,
+): CameraPosition {
+    val (newCenter, newZoom) = FingerMove(from, to, spread).apply(center, zoom, project)
+    return copy(center = newCenter, zoom = newZoom, bearing = bearing, pitch = pitch, padding = padding)
+}
+
+/** A two-finger move, kept apart from MapLibre's camera type so it can be tested on any JVM. */
+internal data class FingerMove(
+    val from: Offset,
+    val to: Offset,
+    val spread: Float,
+) {
+    /** The new centre and zoom of a camera at [center] and [zoom]. */
+    fun apply(
+        center: Position,
+        zoom: Double,
+        project: (Offset) -> LatLon,
+    ): Pair<Position, Double> {
+        if (spread <= 0f) return center to zoom
+        val anchor = project(from)
+        val landing = project(to)
+        val anchorX = anchor.longitude
+        val anchorY = mercatorY(anchor.latitude)
+        // Zooming by [spread] around the anchor brings the centre closer to it by that factor...
+        val zoomedX = anchorX + (center.longitude - anchorX) / spread
+        val zoomedY = anchorY + (mercatorY(center.latitude) - anchorY) / spread
+        // ...and the fingers' travel moves the map the other way, at the new scale.
+        val x = zoomedX - (landing.longitude - anchorX) / spread
+        val y = zoomedY - (mercatorY(landing.latitude) - anchorY) / spread
+        // Each doubling of the spread is one zoom level.
+        return Position(x, latitudeOf(y)) to zoom + ln(spread.toDouble()) / ln(2.0)
     }
 }
 

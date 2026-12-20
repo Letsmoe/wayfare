@@ -192,9 +192,10 @@ events as fallback**
   (under 60 km across). "Somewhere else" looks up the places at another point.
 - A place's outline is simplified to about 1/2000 of its size, as it goes into
   the game definition every phone receives.
-- Outlines are drawn with a finger in one stroke rather than tapped corner by
-  corner. A switch toggles between drawing and moving the map, because one
-  finger cannot do both. maplibre-compose has no public screen-to-map
-  projection, so the stroke is mapped through the four corners of the visible
-  region in Web Mercator, which is exact for a map that is not tilted.
+- Outlines are drawn with one finger in one stroke rather than tapped corner by
+  corner; two fingers move and zoom the map. The drawing overlay sits above the
+  map and takes every touch, so it moves the camera itself.
+- maplibre-compose has no public screen-to-map projection, so screen points are
+  mapped through the four corners of the visible region in Web Mercator, which
+  is exact for a map that is not tilted.
 - Every station is drawn on the preview, as small dots above 150.

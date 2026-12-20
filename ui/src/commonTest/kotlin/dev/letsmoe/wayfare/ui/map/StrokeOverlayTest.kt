@@ -32,6 +32,27 @@ class StrokeOverlayTest {
         assertTrue(middle.latE6 in 52_500_001L..52_502_000L, "was ${middle.latE6}")
     }
 
+    private val center = Position(13.4, 52.5)
+
+    private fun project(fraction: Offset) = at(fraction)
+
+    @Test
+    fun twoFingersDraggingRightMoveTheViewWest() {
+        val (moved, zoom) = FingerMove(Offset(0.5f, 0.5f), Offset(0.75f, 0.5f), 1f).apply(center, 12.0, ::project)
+        // A quarter of the 0.2 degree wide view.
+        assertEquals(13.35, moved.longitude, 1e-6)
+        assertEquals(52.5, moved.latitude, 1e-6)
+        assertEquals(12.0, zoom, 1e-9)
+    }
+
+    @Test
+    fun spreadingTwoFingersZoomsInAroundThem() {
+        val (moved, zoom) = FingerMove(Offset(1f, 0.5f), Offset(1f, 0.5f), 2f).apply(center, 12.0, ::project)
+        assertEquals(13.0, zoom, 1e-9)
+        // The point under the fingers (the right edge, 13.5) stays put: the centre halves its distance to it.
+        assertEquals(13.45, moved.longitude, 1e-6)
+    }
+
     @Test
     fun aJitteryLineIsThinnedToItsCorners() {
         val jittery =

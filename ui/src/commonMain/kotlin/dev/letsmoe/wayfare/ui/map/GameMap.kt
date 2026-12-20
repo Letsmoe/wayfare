@@ -46,8 +46,8 @@ private val FitPadding = 48.dp
  *   of the scene, so a moving player does not fight the player's own panning).
  * @param fallbackCenter where to look when the scene is empty.
  * @param onTap called with the tapped position, for choosing a point.
- * @param onStroke if set, a finger dragged across the map draws a line instead of moving the map,
- *   and this gets the line's points once the finger lifts (see [StrokeOverlay]).
+ * @param onStroke if set, one finger dragged across the map draws a line and two fingers move it;
+ *   this gets the line's points once the finger lifts (see [StrokeOverlay]).
  */
 @Composable
 fun GameMap(
@@ -95,6 +95,12 @@ fun GameMap(
             StrokeOverlay(
                 toPosition = { fraction -> state.viewport?.visibleRegion?.positionAt(fraction) },
                 onStroke = onStroke,
+                onMove = { from, to, spread ->
+                    val region = state.viewport?.visibleRegion
+                    if (region != null) {
+                        state.setCameraPosition(state.cameraPosition.movedByFingers(from, to, spread) { region.positionAt(it) })
+                    }
+                },
                 modifier = Modifier.matchParentSize(),
             )
         }

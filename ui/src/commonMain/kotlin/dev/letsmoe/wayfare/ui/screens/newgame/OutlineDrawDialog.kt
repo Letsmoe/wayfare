@@ -28,7 +28,6 @@ import androidx.compose.ui.window.DialogProperties
 import dev.letsmoe.wayfare.session.model.LatLon
 import dev.letsmoe.wayfare.ui.components.PrimaryButton
 import dev.letsmoe.wayfare.ui.components.SecondaryButton
-import dev.letsmoe.wayfare.ui.components.SegmentedChoice
 import dev.letsmoe.wayfare.ui.components.glassSurface
 import dev.letsmoe.wayfare.ui.icons.WayfareIcons
 import dev.letsmoe.wayfare.ui.map.GameMap
@@ -36,8 +35,8 @@ import dev.letsmoe.wayfare.ui.theme.Canvas
 
 /**
  * A full-screen map on which the player outlines the play area with a finger: one stroke around
- * the area, which closes itself. A switch toggles between drawing and moving the map, as one
- * finger cannot do both. Each new stroke replaces the outline; "Undo" brings the one before back.
+ * the area, which closes itself. Two fingers move and zoom the map. Each new stroke replaces the
+ * outline; "Undo" brings the one before back.
  * Closing the dialog throws the changes away; [onDone] gets the finished outline.
  *
  * @param start the outline to begin with, the one drawn before.
@@ -53,8 +52,6 @@ fun OutlineDrawDialog(
 ) {
     var outline by remember { mutableStateOf(start) }
     var earlier by remember { mutableStateOf(emptyList<Outline>()) }
-    // Start with the pen for a new outline, and with moving the map to look at an existing one.
-    var pen by remember { mutableStateOf(!start.isComplete) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Canvas)) {
             GameMap(
@@ -63,25 +60,18 @@ fun OutlineDrawDialog(
                 // Frame the outline drawn before once, then leave the camera to the player.
                 fitKey = Unit,
                 fallbackCenter = fallbackCenter ?: myLocation,
-                onStroke =
-                    if (pen) {
-                        { line ->
-                            val drawn = Outline(line)
-                            // A slip of the finger (a dot or a short dash) does not wipe out the outline.
-                            if (drawn.isComplete) {
-                                earlier = earlier + outline
-                                outline = drawn
-                            }
-                        }
-                    } else {
-                        null
-                    },
+                onStroke = { line ->
+                    val drawn = Outline(line)
+                    // A slip of the finger (a dot or a short dash) does not wipe out the outline.
+                    if (drawn.isComplete) {
+                        earlier = earlier + outline
+                        outline = drawn
+                    }
+                },
             )
             DrawTopBar(onDismiss, Modifier.align(Alignment.TopCenter))
             DrawBottomBar(
                 outline = outline,
-                pen = pen,
-                onPenChange = { pen = it },
                 canUndo = earlier.isNotEmpty(),
                 onUndo = {
                     outline = earlier.last()
@@ -117,8 +107,6 @@ private fun DrawTopBar(
 @Composable
 private fun DrawBottomBar(
     outline: Outline,
-    pen: Boolean,
-    onPenChange: (Boolean) -> Unit,
     canUndo: Boolean,
     onUndo: () -> Unit,
     onDone: () -> Unit,
@@ -136,14 +124,9 @@ private fun DrawBottomBar(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            drawHint(outline, pen),
+            drawHint(outline),
             style = MaterialTheme.typography.bodySmall,
             color = Color.White.copy(alpha = 0.7f),
-        )
-        SegmentedChoice(
-            options = listOf("Draw", "Move map"),
-            selectedIndex = if (pen) 0 else 1,
-            onSelect = { onPenChange(it == 0) },
         )
         SecondaryButton("Undo", onClick = onUndo, enabled = canUndo, icon = WayfareIcons.Undo, modifier = Modifier.fillMaxWidth())
         PrimaryButton("Done", onClick = onDone, enabled = outline.isComplete, icon = WayfareIcons.Check, modifier = Modifier.fillMaxWidth())
@@ -151,12 +134,9 @@ private fun DrawBottomBar(
 }
 
 /** What to do next, for the line above the buttons. */
-internal fun drawHint(
-    outline: Outline,
-    pen: Boolean,
-): String =
-    when {
-        !pen -> "Drag to move the map, pinch to zoom. Switch to Draw to outline the area."
-        !outline.isComplete -> "Draw around the play area in one stroke. The ends join up by themselves."
-        else -> "Draw again to replace the outline, or press Done."
+internal fun drawHint(outline: Outline): String =
+    if (outline.isComplete) {
+        "Draw again to replace the outline, or press Done. Two fingers move the map."
+    } else {
+        "Draw around the play area with one finger; the ends join up by themselves. Two fingers move the map."
     }
