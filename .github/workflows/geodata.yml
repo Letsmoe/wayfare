@@ -48,7 +48,17 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
           pip install osmium
+      - id: month
+        run: echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - name: Reuse this month's extract
+        # A rerun (a fixed builder, say) then skips the slow download.
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: filtered.osm.pbf
+          key: filtered-${{ matrix.code }}-${{ steps.month.outputs.month }}-${{ hashFiles('.github/workflows/geodata.yml') }}
       - name: Download the extract
+        if: steps.cache.outputs.cache-hit != 'true'
         # Tries each source in turn, each a few times: Geofabrik sometimes refuses runners' connections
         # or trickles at a few bytes a second, so a download slower than 200 kB/s for a minute is given up.
         run: |
@@ -59,6 +69,7 @@ jobs:
           echo "No source for the extract worked" >&2
           exit 1
       - name: Keep only stations, places and boundaries
+        if: steps.cache.outputs.cache-hit != 'true'
         # Cuts a multi-GB extract down to what the builder reads, so it fits a runner's memory.
         run: |
           osmium tags-filter extract.osm.pbf \
@@ -90,7 +101,7 @@ jobs:
           mkdir -p earlier
           gh release download geodata -p '*.meta.json' -D earlier 2>/dev/null || true
           for meta in earlier/*.meta.json; do
-            [ -e "$meta" ] && [ ! -e "out/$(basename "$meta")" ] && cp "$meta" out/
+            if [ -e "$meta" ] && [ ! -e "out/$(basename "$meta")" ]; then cp "$meta" out/; fi
           done
       - name: Write the index
         run: python tools/geodata/index.py out "https://github.com/${{ github.repository }}/releases/download/geodata"

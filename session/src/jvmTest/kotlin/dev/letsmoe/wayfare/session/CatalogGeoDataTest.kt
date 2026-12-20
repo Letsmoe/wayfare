@@ -34,7 +34,10 @@ class CatalogGeoDataTest {
     private val index =
         """{"format":2,"countries":[{"code":"de","name":"Germany","bbox":[47270000,5860000,55060000,15050000],"layers":[
             {"layer":"stations","file":"de-stations.json.gz","url":"$base/de-stations.json.gz"},
-            {"layer":"regions","level":9,"label":"City districts","file":"de-regions-9.json.gz","url":"$base/de-regions-9.json.gz"}]}]}"""
+            {"layer":"regions","level":9,"label":"City districts","file":"de-regions-9.json.gz","url":"$base/de-regions-9.json.gz"},
+            {"layer":"regions","level":10,"label":"Localities","tiles":[
+              {"file":"de-regions-10-0.json.gz","bbox":[52500000,13350000,52550000,13430000],"url":"$base/de-regions-10-0.json.gz"},
+              {"file":"de-regions-10-1.json.gz","bbox":[48000000,11000000,48300000,11800000],"url":"$base/de-regions-10-1.json.gz"}]}]}]}"""
 
     private val catalog =
         CatalogGeoData(
@@ -47,6 +50,7 @@ class CatalogGeoDataTest {
                             url.endsWith("index.json") -> respond(index)
                             url.endsWith("de-stations.json.gz") -> respond(gzip(stations))
                             url.endsWith("de-regions-9.json.gz") -> respond(gzip(districts))
+                            url.endsWith("de-regions-10-0.json.gz") -> respond(gzip(districts.replace("\"level\":9", "\"level\":10")))
                             else -> respondError(HttpStatusCode.NotFound)
                         }
                     },
@@ -70,7 +74,7 @@ class CatalogGeoDataTest {
     @Test
     fun `regions are the ones overlapping the area, and only their level's file is downloaded`() =
         runTest {
-            assertEquals(listOf(RegionLevel(9, "City districts")), catalog.regionLevels(centralBerlin))
+            assertEquals(RegionLevel(9, "City districts"), catalog.regionLevels(centralBerlin).first())
             val regions = catalog.regions(centralBerlin, 9)
             assertEquals(listOf("Mitte"), regions.map { it.name })
             assertEquals(
@@ -85,11 +89,18 @@ class CatalogGeoDataTest {
         }
 
     @Test
+    fun `of a tiled level only the tiles overlapping the area are downloaded`() =
+        runTest {
+            assertEquals(listOf("Mitte"), catalog.regions(centralBerlin, 10).map { it.name })
+            assertEquals(listOf("$base/index.json", "$base/de-regions-10-0.json.gz"), requests)
+        }
+
+    @Test
     fun `a point lies in the regions around it`() =
         runTest {
             val places = catalog.placesAt(LatLon(52_521_566, 13_411_280))
-            assertEquals(listOf("Mitte"), places.map { it.region.name })
-            assertEquals(RegionLevel(9, "City districts"), places.single().level)
+            assertEquals(listOf("Mitte", "Mitte"), places.map { it.region.name })
+            assertEquals(listOf(9, 10), places.map { it.level.level })
         }
 
     @Test

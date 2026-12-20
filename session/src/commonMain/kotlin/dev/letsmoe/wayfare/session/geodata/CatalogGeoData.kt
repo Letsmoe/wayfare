@@ -29,7 +29,8 @@ import kotlinx.serialization.json.long
  *
  * The index lists each country's bounding box and files. Only the files a game needs are
  * downloaded (stations, or one region level), once per process; the HTTP client's disk cache
- * keeps them across restarts.
+ * keeps them across restarts. A level with many regions (Australia's suburbs) is split into tiles,
+ * each with the box around its regions, and only the tiles overlapping the area are downloaded.
  */
 public class CatalogGeoData(
     private val http: HttpClient,
@@ -45,8 +46,17 @@ public class CatalogGeoData(
         val kind: String,
         val level: Int?,
         val label: String?,
-        val url: String,
+        val tiles: List<Tile>,
     )
+
+    /** One file of a layer; [southWest] and [northEast] are null for a layer in a single file. */
+    private data class Tile(
+        val url: String,
+        val southWest: LatLon?,
+        val northEast: LatLon?,
+    ) {
+        fun overlaps(area: PlayArea): Boolean = southWest == null || northEast == null || area.boundsOverlap(southWest, northEast)
+    }
 
     private data class Country(
         val code: String,
@@ -64,7 +74,7 @@ public class CatalogGeoData(
         return countries
             .flatMap { country ->
                 val layer = country.layers.firstOrNull { it.kind == "stations" } ?: return@flatMap emptyList()
-                file(layer.url)["stations"]?.jsonArray.orEmpty().mapNotNull { entry ->
+                layer.tiles.flatMap { file(it.url)["stations"]?.jsonArray.orEmpty() }.mapNotNull { entry ->
                     val fields = entry.jsonArray
                     val position = LatLon(fields[2].jsonPrimitive.long, fields[3].jsonPrimitive.long)
                     val bits = fields[4].jsonPrimitive.int
@@ -91,7 +101,10 @@ public class CatalogGeoData(
         return countries
             .flatMap { country ->
                 val layer = country.layers.firstOrNull { it.kind == "regions" && it.level == level } ?: return@flatMap emptyList()
-                file(layer.url)["regions"]?.jsonArray.orEmpty().mapNotNull { regionIn(it.jsonArray, area) }
+                layer.tiles
+                    .filter { it.overlaps(area) }
+                    .flatMap { file(it.url)["regions"]?.jsonArray.orEmpty() }
+                    .mapNotNull { regionIn(it.jsonArray, area) }
             }.sortedBy { it.name }
     }
 
@@ -145,11 +158,22 @@ public class CatalogGeoData(
                             kind = fields.getValue("layer").jsonPrimitive.content,
                             level = fields["level"]?.jsonPrimitive?.int,
                             label = fields["label"]?.jsonPrimitive?.content,
-                            url = fields.getValue("url").jsonPrimitive.content,
+                            tiles = tilesOf(fields),
                         )
                     },
             )
         }
+
+    /** A layer's files: its "tiles", or the single "url" of a layer that was small enough. */
+    private fun tilesOf(layer: JsonObject): List<Tile> {
+        val tiles = layer["tiles"]?.jsonArray
+        if (tiles == null) return listOf(Tile(layer.getValue("url").jsonPrimitive.content, null, null))
+        return tiles.map { entry ->
+            val tile = entry.jsonObject
+            val box = tile.getValue("bbox").jsonArray.map { it.jsonPrimitive.long }
+            Tile(tile.getValue("url").jsonPrimitive.content, LatLon(box[0], box[1]), LatLon(box[2], box[3]))
+        }
+    }
 
     private suspend fun file(url: String): JsonObject =
         lock.withLock {

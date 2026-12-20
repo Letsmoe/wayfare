@@ -213,14 +213,51 @@ def main():
     layers.append({"layer": "stations", "file": station_file.name, "count": len(stations),
                    "places": len(collector.places), "bytes": station_file.stat().st_size})
     for level, label in config["region_levels"].items():
-        regions = sorted(collector.regions[level], key=lambda r: r[1])
-        region_file = write(out_dir / f"{code}-regions-{level}.json.gz", {**common, "level": int(level), "label": label, "regions": regions})
-        layers.append({"layer": "regions", "level": int(level), "label": label, "file": region_file.name,
-                       "count": len(regions), "bytes": region_file.stat().st_size})
+        regions = collector.regions[level]
+        tiles = split_into_tiles(regions)
+        layer = {"layer": "regions", "level": int(level), "label": label, "count": len(regions), "tiles": []}
+        for index, (box, members) in enumerate(tiles):
+            name = f"{code}-regions-{level}.json.gz" if len(tiles) == 1 else f"{code}-regions-{level}-{index}.json.gz"
+            tile_file = write(out_dir / name, {**common, "level": int(level), "label": label,
+                                               "regions": sorted(members, key=lambda r: r[1])})
+            layer["tiles"].append({"file": tile_file.name, "bbox": box, "count": len(members), "bytes": tile_file.stat().st_size})
+        layer["bytes"] = sum(t["bytes"] for t in layer["tiles"])
+        layers.append(layer)
     meta = {"code": code, "name": config["name"], "generated": common["generated"], "bbox": collector.bbox, "layers": layers}
     (out_dir / f"{code}.meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1))
     for layer in layers:
-        print(f"{code}: {layer['file']}: {layer['count']} entries, {layer['bytes'] // 1024} KB")
+        where = layer.get("file") or f"{len(layer['tiles'])} tiles"
+        print(f"{code}: {layer['layer']} {layer.get('level', '')}: {where}, {layer['count']} entries, {layer['bytes'] // 1024} KB")
+
+
+# A tile holds at most this many regions: Australia's 15,000 suburbs in one file would be about 15 MB,
+# too much for a phone to download and parse for a game in one city.
+MAX_REGIONS_PER_TILE = 400
+
+
+def split_into_tiles(regions, box=None):
+    """Splits regions into (bbox, regions) tiles by the centres of their boxes, halving the box
+    across its longer side until each tile is small enough. A tile's bbox covers all its regions,
+    so the app only downloads the tiles that overlap a play area."""
+    if not regions:
+        return [([0, 0, 0, 0], [])]
+    if len(regions) <= MAX_REGIONS_PER_TILE:
+        return [(cover(regions), regions)]
+    box = box or cover(regions)
+    centres = [((r[2][0] + r[2][2]) / 2, (r[2][1] + r[2][3]) / 2) for r in regions]
+    split_lat = (box[2] - box[0]) >= (box[3] - box[1])
+    axis = 0 if split_lat else 1
+    middle = sorted(c[axis] for c in centres)[len(centres) // 2]
+    low = [r for r, c in zip(regions, centres) if c[axis] < middle]
+    high = [r for r, c in zip(regions, centres) if c[axis] >= middle]
+    if not low or not high:
+        return [(cover(regions), regions)]
+    return split_into_tiles(low) + split_into_tiles(high)
+
+
+def cover(regions):
+    return [min(r[2][0] for r in regions), min(r[2][1] for r in regions),
+            max(r[2][2] for r in regions), max(r[2][3] for r in regions)]
 
 
 def write(path, data):

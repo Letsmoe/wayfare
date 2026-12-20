@@ -15,7 +15,10 @@ def main():
     countries = [json.loads(p.read_text()) for p in sorted(directory.glob("*.meta.json"))]
     for country in countries:
         for layer in country["layers"]:
-            layer["url"] = f"{base_url}/{layer['file']}"
+            if "file" in layer:
+                layer["url"] = f"{base_url}/{layer['file']}"
+            for tile in layer.get("tiles", []):
+                tile["url"] = f"{base_url}/{tile['file']}"
     index = {
         "format": 2,
         "generated": datetime.date.today().isoformat(),
