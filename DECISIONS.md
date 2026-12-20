@@ -129,3 +129,52 @@ events as fallback**
   text, which says each relay is retried until it acks.
 - Backoff is tracked per relay, not per event, so one dead relay costs one
   timeout per pass, not one per queued event.
+
+**Lua binding: values cross as canonical bytes, no callbacks (2026-12-20)**
+
+- Game state lives in the Lua VM. Kotlin and C exchange only encoded values
+  (`ValueCodec`, `wf_codec.c`).
+- Four native calls are the whole surface, which keeps JNI small and makes an
+  iOS cinterop binding trivial.
+
+**Lua determinism pinned at compile time, not by patching Lua**
+
+- Lua's own `#if !defined(...)` hooks fix the hash seed, sort pivots,
+  `strcoll`, the decimal point and ctype classes.
+- The vendored Lua sources stay unmodified and upgradeable.
+
+**State tables: lists without holes, or string keys**
+
+- `#t` on a table with holes depends on its internal layout, which differs
+  after a snapshot restore. The encoder refuses holes rather than letting
+  replays diverge.
+
+**detekt 2.0 alpha**
+
+- detekt 1.23 cannot analyse Kotlin 2.4 sources. The 2.0 alpha is a lint tool
+  only, so an alpha is an acceptable risk.
+
+**Team keys by grant events in the log**
+
+- Grants need no extra channel. "First grant in log order" resolves races the
+  same way on every phone. The creator never learns other teams' keys.
+
+**No in-app QR scanner**
+
+- The QR holds the web invite link, which every phone camera app opens.
+- A scanner would need CameraX plus ZXing's Android library, last released in
+  2021, for no gain.
+
+**Proof photos inline**
+
+- Compressed to about 720 px and re-encoded without EXIF. Events that end up
+  too big are chunked like any other.
+- Blossom upload is deferred: free servers have undocumented retention, and
+  inline photos survive as long as the relays keep the game.
+
+**Map data from Overpass at game creation**
+
+- Fetched once by the creator, simplified (Douglas-Peucker, 25 m) and embedded
+  in the game.
+- Overpass is flaky, so the client retries across two instances.
+- Natural Earth shipping (states) is deferred.

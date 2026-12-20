@@ -1,8 +1,70 @@
 # Architecture
 
-Status: **Phase 0 draft, awaiting review.** No app code exists yet.
+Status: **implemented, v0.1.** The design below was approved on 2026-12-20 and
+then built. Where the implementation refined it, the section
+[Changes during implementation](#changes-during-implementation) says how; it
+wins over older text further down.
 Research date for every version, limit and service below: 2026-12-20. Treat
-the numbers as a snapshot and re-check them when a phase starts.
+the numbers as a snapshot and re-check them when you upgrade.
+
+## Changes during implementation
+
+- **Lua state is data, owned by Lua.** The game state lives inside the Lua VM.
+  The engine exchanges values with it only in a canonical binary encoding
+  (`ValueCodec` in Kotlin, `wf_codec.c` in C). The native binding therefore has
+  four calls (`create`, `load`, `call`, `destroy`) and no callbacks, so an iOS
+  binding is a few lines of cinterop.
+- **Tables in state are lists (keys 1..n) or string-keyed.** Lua's length
+  operator depends on a table's internal layout when it has holes, and that
+  layout differs between a table built step by step and the same table restored
+  from a snapshot. The encoder refuses holes.
+- **More of Lua is pinned at compile time** (`lua/native/wayfare/lua_all.c`):
+  - the string hash seed and `table.sort`'s random pivots;
+  - string comparison (`strcoll`, which follows the process locale);
+  - the decimal point;
+  - the `<ctype.h>` classes that string patterns use.
+  The JVM sets a locale and Android does not, so all of these would otherwise
+  differ between test runs and phones.
+- **Once the instruction budget is spent, every instruction raises.** Without
+  that, a script could catch the budget error with `pcall` and carry on.
+- **Rollback is a snapshot of the step before.** The fold snapshots before every
+  event and timer. A rejected or failed step restores that snapshot, so a script
+  can never leave half-applied changes. Recovery snapshots are kept every 8
+  events.
+- **Private reactions run as a separate step.** A failure on the team side can
+  never undo a public step that every phone agreed on. Failures that leave no
+  outcome are recorded in `GameFold.diagnostics`, and tests assert it is empty.
+- **The public random seed is the game id, not the genesis event id.** The id is
+  known before the first event exists.
+- **Big events are deflated and chunked.** The genesis carries all Lua sources
+  and map data, roughly 60–150 KB. Any signed event over 30 KB is split into
+  compressed chunk events, which the receiver reassembles and verifies
+  (`session/sync/Chunks.kt`).
+- **Outer kind is 4247.** An event leaves the outbox once two relays acknowledge
+  it.
+- **Stale outbox entries are resealed.** An event that waited more than 45
+  minutes is sealed again with a fresh hourly tag. Live subscribers only watch
+  recent tags and would otherwise miss it. The inner event and its id stay the
+  same.
+- **Team keys are issued by grant events in the log.** At the start, the team
+  member with the lowest id creates the key. Any member does if that one stays
+  silent for a minute. The first grant in log order wins on every phone, and a
+  new key triggers a rebuild of the private state.
+- **Automatic actions are taken by one phone first.** The teammate with the
+  lowest id acts immediately. The others act after 30 s if nothing happened.
+  Duplicates are refused by the rules.
+- **Positions go into the log only when an action needs them**
+  (`needs_location`). The session never attaches a location to other actions,
+  so hiders' positions cannot leak through ordinary events.
+- **There is no in-app QR scanner.** The invite QR holds the web link. Phone
+  camera apps read QR codes and open links, and the link opens Wayfare.
+- **Full-size photos on Blossom are deferred.** Proofs travel as compressed
+  JPEGs of about 720 px inside the event, re-encoded so no EXIF or GPS data
+  survives. Events that end up too big are chunked like any other.
+- **There is a `:storage` module (SQLDelight).** Game and team keys are sealed
+  with an Android Keystore key before they reach the database.
+- **NIP-77 negentropy and per-peer republishing are not built.** Gap recovery is
+  a catch-up fetch every 5 minutes, plus a full one when a team key arrives.
 
 The app coordinates real-world travel games among friends: hide and seek
 across a city, claiming regions, challenge bingo. It deals cards, runs timers,
@@ -491,7 +553,9 @@ Checks:
 
 ---
 
-## 10. Lua API (draft for review in Phase 2)
+## 10. Lua API
+
+The reference is [docs/game-authoring.md](docs/game-authoring.md); this section keeps the design reasoning. The sketch below predates it: the real API uses `G.actions.<name>` tables or functions, `wayfare.game{...}`, and `ctx.*` as documented there.
 
 ### Kotlin core and Lua stdlib
 

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Join a Wayfare game</title>
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #141416; color: #fafafa;
+           font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 26rem; padding: 2rem; }
+    h1 { font-size: 1.75rem; margin: 0 0 .5rem; }
+    p { color: #a1a1aa; }
+    a.button { display: block; text-align: center; padding: .9rem 1rem; border-radius: 14px; margin: 1rem 0;
+               background: #f4f4f6; color: #141416; font-weight: 600; text-decoration: none; }
+    a.secondary { background: #262628; color: #fafafa; }
+    code { word-break: break-all; color: #8e8e98; font-size: .8rem; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>You're invited to a Wayfare game</h1>
+  <p>Wayfare runs real-world games like hide and seek across a city. Open this invite in the app to join.</p>
+  <a class="button" id="open" href="#">Open in Wayfare</a>
+  <a class="button secondary" href="https://github.com/Letsmoe/wayfare/releases/latest">Get the app (Android APK)</a>
+  <p>No app yet? Install it, then come back to this link. You can also paste this code in the app:</p>
+  <code id="code"></code>
+</main>
+<script>
+  // The invite lives in the URL fragment, which browsers never send to this server; it stays on the phone.
+  var blob = location.hash.replace(/^#/, "");
+  document.getElementById("code").textContent = blob;
+  var appLink = "wayfare://join#" + blob;
+  document.getElementById("open").href = appLink;
+  if (blob) location.href = appLink;
+</script>
+</body>
+</html>
