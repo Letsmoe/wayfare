@@ -2,22 +2,27 @@ package dev.letsmoe.wayfare.ui.screens.newgame
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import dev.letsmoe.wayfare.session.Region
+import dev.letsmoe.wayfare.session.RegionLevel
 import dev.letsmoe.wayfare.session.model.LatLon
-import dev.letsmoe.wayfare.ui.components.SegmentedChoice
+import dev.letsmoe.wayfare.ui.components.ChoiceChip
 import dev.letsmoe.wayfare.ui.components.SettingsSliderRow
+import dev.letsmoe.wayfare.ui.components.SettingsStepSliderRow
 import dev.letsmoe.wayfare.ui.components.SettingsSwitchRow
 import dev.letsmoe.wayfare.ui.components.SurfaceCard
 import dev.letsmoe.wayfare.ui.format.formatDistance
 import dev.letsmoe.wayfare.ui.format.formatMinutes
+import dev.letsmoe.wayfare.ui.theme.Warning
 import dev.letsmoe.wayfare.ui.theme.WayfareTheme
 
-/** The setup form of hide and seek: play area with stations, optional districts, timings. */
+/** The setup form of hide and seek: play area, station kinds, optional districts, timings. */
 @Composable
 fun HideAndSeekForm(
     state: NewGameState,
@@ -25,23 +30,22 @@ fun HideAndSeekForm(
     viewModel: NewGameViewModel,
 ) {
     val settings = state.hideAndSeek
-    val scene = playAreaScene(settings.area, stations = state.stations.valueOrNull.orEmpty(), me = myLocation)
+    val scene =
+        playAreaScene(
+            state.area,
+            stations = state.stations.valueOrNull.orEmpty(),
+            regions = if (settings.includeDistricts) state.regions.valueOrNull.orEmpty() else emptyList(),
+            me = myLocation,
+        )
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PlayAreaEditor(
-            area = settings.area,
+            draft = settings.area,
             scene = scene,
             myLocation = myLocation,
-            onAreaChange = { area -> viewModel.updateHideAndSeek { it.copy(area = area) } },
-        ) {
-            LoadStatus(state.stations, "Looking for stations...", viewModel::retry) { stations ->
-                val text =
-                    if (stations.isEmpty()) {
-                        "No stations here. Try a bigger radius or another centre."
-                    } else {
-                        "${stations.size} stations found"
-                    }
-                Text(text, style = MaterialTheme.typography.bodyMedium, color = WayfareTheme.colors.textMuted)
-            }
+            onDraftChange = { draft -> viewModel.updateHideAndSeek { it.copy(area = draft) } },
+        )
+        if (state.area != null) {
+            StationsCard(state, viewModel)
         }
         SurfaceCard(contentPadding = 4) {
             SettingsSwitchRow(
@@ -50,14 +54,17 @@ fun HideAndSeekForm(
                 isChecked = settings.includeDistricts,
                 onCheckedChange = { on -> viewModel.updateHideAndSeek { it.copy(includeDistricts = on) } },
             )
-            if (settings.includeDistricts) {
-                LoadStatus(state.districts, "Looking for districts...", viewModel::retry) { districts ->
-                    Text(
-                        "${districts.size} districts found",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = WayfareTheme.colors.textMuted,
-                        modifier = Modifier.padding(16.dp),
-                    )
+            if (settings.includeDistricts && state.area != null) {
+                Column(Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp)) {
+                    RegionPicker(
+                        levels = state.regionLevels,
+                        regions = state.regions,
+                        selected = state.regionLevel,
+                        onSelect = { level -> viewModel.updateHideAndSeek { it.copy(districtLevel = level) } },
+                        onRetry = viewModel::retry,
+                        loadingText = "Looking for districts...",
+                        emptyText = "No districts are mapped here.",
+                    ) { districts -> MutedText("${districts.size} districts found") }
                 }
             }
         }
@@ -69,18 +76,63 @@ fun HideAndSeekForm(
                 valueLabel = formatMinutes(settings.hidingMinutes.toLong()),
                 onValueChange = { minutes -> viewModel.updateHideAndSeek { it.copy(hidingMinutes = minutes) } },
             )
-            SettingsSliderRow(
+            SettingsStepSliderRow(
                 title = "Hiding zone radius",
-                value = settings.zoneRadiusMeters,
-                valueRange = HideAndSeekSettings.ZoneRadius,
+                index = ZoneRadiusMeters.indexOfNearest(settings.zoneRadiusMeters),
+                stepCount = ZoneRadiusMeters.values.size,
                 valueLabel = formatDistance(settings.zoneRadiusMeters.toLong()),
-                onValueChange = { meters -> viewModel.updateHideAndSeek { it.copy(zoneRadiusMeters = meters) } },
+                onIndexChange = { index -> viewModel.updateHideAndSeek { it.copy(zoneRadiusMeters = ZoneRadiusMeters.valueAt(index)) } },
             )
         }
     }
 }
 
-/** The setup form of claim the map: play area with regions, region size, duration. */
+/** Which kinds of station count as hiding spots, and how many were found. */
+@Composable
+private fun StationsCard(
+    state: NewGameState,
+    viewModel: NewGameViewModel,
+) {
+    val kinds = state.hideAndSeek.stationKinds
+    SurfaceCard {
+        Text("Stations", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "The hiders hide at one of these. Big areas start with rail only, as there would be too many stops.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = WayfareTheme.colors.textMuted,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            StationKinds.all.forEach { kind ->
+                ChoiceChip(
+                    text = StationKinds.label(kind),
+                    selected = kind in kinds,
+                    onClick = {
+                        viewModel.updateHideAndSeek { it.copy(chosenKinds = StationKinds.toggled(it.stationKinds, kind)) }
+                    },
+                )
+            }
+        }
+        if (kinds.isEmpty()) {
+            MutedText("Choose at least one kind of station.", Modifier.padding(top = 12.dp))
+        } else {
+            LoadStatus(state.stations, "Looking for stations...", viewModel::retry) { stations ->
+                MutedText(stationSummary(stations.size), Modifier.padding(top = 12.dp))
+            }
+        }
+    }
+}
+
+/** The line under the station chips. */
+internal fun stationSummary(count: Int): String =
+    when {
+        count == 0 -> "No stations here. Try a bigger area or more kinds of station."
+        count == 1 -> "1 station found"
+        StationMarkers.shouldShow(count) -> "$count stations found"
+        else -> "$count stations found: too many to show on the map"
+    }
+
+/** The setup form of claim the map: play area, size of the regions, duration. */
 @Composable
 fun ClaimTheMapForm(
     state: NewGameState,
@@ -88,34 +140,38 @@ fun ClaimTheMapForm(
     viewModel: NewGameViewModel,
 ) {
     val settings = state.claimTheMap
-    val scene = playAreaScene(settings.area, regions = state.regions.valueOrNull.orEmpty(), me = myLocation)
+    val scene = playAreaScene(state.area, regions = state.regions.valueOrNull.orEmpty(), me = myLocation)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         PlayAreaEditor(
-            area = settings.area,
+            draft = settings.area,
             scene = scene,
             myLocation = myLocation,
-            onAreaChange = { area -> viewModel.updateClaimTheMap { it.copy(area = area) } },
-        ) {
-            LoadStatus(state.regions, "Looking for regions...", viewModel::retry) { regions ->
-                val text =
-                    if (regions.isEmpty()) {
-                        "No regions found. Try a bigger radius or the other size."
-                    } else {
-                        "${regions.size} regions to claim"
-                    }
-                Text(text, style = MaterialTheme.typography.bodyMedium, color = WayfareTheme.colors.textMuted)
+            onDraftChange = { draft -> viewModel.updateClaimTheMap { it.copy(area = draft) } },
+        )
+        if (state.area != null) {
+            SurfaceCard {
+                Text("Regions to claim", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Teams claim these one by one. Pick how big a region is.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = WayfareTheme.colors.textMuted,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                RegionPicker(
+                    levels = state.regionLevels,
+                    regions = state.regions,
+                    selected = state.regionLevel,
+                    onSelect = { level -> viewModel.updateClaimTheMap { it.copy(regionLevel = level) } },
+                    onRetry = viewModel::retry,
+                    loadingText = "Looking for regions...",
+                    emptyText = "No regions are mapped here. Try a bigger area.",
+                ) { regions ->
+                    MutedText(if (regions.isEmpty()) "No regions found. Try a bigger area or size." else "${regions.size} regions to claim")
+                    RegionCounts.warning(regions.size)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Warning) }
+                }
             }
         }
         SurfaceCard {
-            Text("Size of a region", style = MaterialTheme.typography.titleMedium)
-            SegmentedChoice(
-                options = listOf("Districts", "Neighbourhoods"),
-                selectedIndex = ClaimTheMapSettings.AdminLevels.indexOf(settings.adminLevel),
-                onSelect = { index ->
-                    viewModel.updateClaimTheMap { it.copy(adminLevel = ClaimTheMapSettings.AdminLevels[index]) }
-                },
-                modifier = Modifier.padding(vertical = 12.dp),
-            )
             SettingsSliderRow(
                 title = "Game length",
                 value = settings.durationMinutes,
@@ -125,6 +181,46 @@ fun ClaimTheMapForm(
             )
         }
     }
+}
+
+/**
+ * The level of regions to use as chips, and what was found at that level. [levels] and [regions]
+ * are fetched one after the other, each with its own spinner and retry; [summary] says what the
+ * loaded regions are.
+ */
+@Composable
+private fun RegionPicker(
+    levels: Load<List<RegionLevel>>,
+    regions: Load<List<Region>>,
+    selected: Int?,
+    onSelect: (Int) -> Unit,
+    onRetry: () -> Unit,
+    loadingText: String,
+    emptyText: String,
+    summary: @Composable (List<Region>) -> Unit,
+) {
+    LoadStatus(levels, loadingText, onRetry) { available ->
+        if (available.isEmpty()) {
+            MutedText(emptyText, Modifier.padding(top = 12.dp))
+        } else {
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    available.forEach { level ->
+                        ChoiceChip(level.label, selected = level.level == selected, onClick = { onSelect(level.level) }, exclusive = true)
+                    }
+                }
+                LoadStatus(regions, loadingText, onRetry) { summary(it) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MutedText(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = WayfareTheme.colors.textMuted, modifier = modifier)
 }
 
 /** The setup form of bingo: board size and duration. */

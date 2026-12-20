@@ -14,6 +14,17 @@ class FormattingTest {
     }
 
     @Test
+    fun areaSizesAreRoundedToWhatCanBePictured() {
+        assertEquals("about 800 m across", formatAcross(873))
+        assertEquals("about 100 m across", formatAcross(12))
+        assertEquals("about 8.5 km across", formatAcross(8_480))
+        assertEquals("about 12 km across", formatAcross(12_300))
+        assertEquals("about 70 km across", formatAcross(70_000))
+        assertEquals("about 140 km across", formatAcross(141_421))
+        assertEquals("about 1410 km across", formatAcross(1_414_213))
+    }
+
+    @Test
     fun negativeDurationsShowAsZero() {
         assertEquals("0:00:00", formatDuration(-5_000))
     }

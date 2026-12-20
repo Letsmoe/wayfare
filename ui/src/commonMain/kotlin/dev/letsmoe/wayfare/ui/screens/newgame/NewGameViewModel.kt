@@ -6,7 +6,9 @@ import dev.letsmoe.wayfare.games.BuiltInGame
 import dev.letsmoe.wayfare.games.BuiltInGames
 import dev.letsmoe.wayfare.session.CreateGameRequest
 import dev.letsmoe.wayfare.session.GameSetup
+import dev.letsmoe.wayfare.session.PlayArea
 import dev.letsmoe.wayfare.session.Region
+import dev.letsmoe.wayfare.session.RegionLevel
 import dev.letsmoe.wayfare.session.Station
 import dev.letsmoe.wayfare.session.TeamDraft
 import dev.letsmoe.wayfare.session.Wayfare
@@ -14,7 +16,6 @@ import dev.letsmoe.wayfare.session.model.LatLon
 import dev.letsmoe.wayfare.ui.platform.Platform
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +31,9 @@ data class NewGameState(
     val claimTheMap: ClaimTheMapSettings = ClaimTheMapSettings(),
     val bingo: BingoSettings = BingoSettings(),
     val stations: Load<List<Station>> = Load.Idle,
-    val districts: Load<List<Region>> = Load.Idle,
+    /** The region levels of the play area; both games that use regions share them, as only one is being set up. */
+    val regionLevels: Load<List<RegionLevel>> = Load.Idle,
+    /** The regions of the chosen level: the districts of hide and seek, or what claim the map claims. */
     val regions: Load<List<Region>> = Load.Idle,
     val teams: List<TeamDraft> = TeamDrafts.initial(),
     val creating: Boolean = false,
@@ -38,27 +41,35 @@ data class NewGameState(
     /** The phone's location when the screen opened, if known: the default centre and bingo's anchor. */
     val here: LatLon? = null,
 ) {
-    /** The centre and radius of the chosen game, if it has a play area. */
+    /** The shape of the chosen game, if it has a play area and the player has finished entering it. */
     val area: PlayArea?
         get() =
             when (game) {
-                BuiltInGames.hideAndSeek -> hideAndSeek.area
-                BuiltInGames.claimTheMap -> claimTheMap.area
+                BuiltInGames.hideAndSeek -> hideAndSeek.area.area
+                BuiltInGames.claimTheMap -> claimTheMap.area.area
                 else -> null
             }
+
+    /** The region level in use: the player's choice, or the default of what the area offers. */
+    val regionLevel: Int?
+        get() {
+            val levels = regionLevels.valueOrNull ?: return null
+            val chosen = if (game == BuiltInGames.hideAndSeek) hideAndSeek.districtLevel else claimTheMap.regionLevel
+            return RegionLevels.effective(chosen, levels, area?.spanMeters)
+        }
 
     /** Whether the setup form is complete enough to go on to the teams. */
     val canContinue: Boolean
         get() =
             when (game) {
                 BuiltInGames.hideAndSeek -> {
-                    hideAndSeek.area.center != null &&
+                    area != null &&
                         stations.valueOrNull?.isNotEmpty() == true &&
-                        (!hideAndSeek.includeDistricts || districts is Load.Loaded)
+                        (!hideAndSeek.includeDistricts || regions is Load.Loaded)
                 }
 
                 BuiltInGames.claimTheMap -> {
-                    claimTheMap.area.center != null && regions.valueOrNull?.isNotEmpty() == true
+                    area != null && regions.valueOrNull?.isNotEmpty() == true
                 }
 
                 BuiltInGames.bingo -> {
@@ -73,8 +84,9 @@ data class NewGameState(
 
 /**
  * Walks the player through creating a game: pick the rules, set them up, name the teams. Fetching
- * map data is slow and unreliable (Overpass), so it starts a moment after the last change and can
- * be retried.
+ * map data can be slow and fail, so it starts a moment after the last change and can be retried.
+ * Stations and regions are fetched independently, so changing the station kinds does not reload
+ * the regions and the other way round.
  */
 class NewGameViewModel(
     private val wayfare: Wayfare,
@@ -83,10 +95,14 @@ class NewGameViewModel(
     private val mutableState = MutableStateFlow(NewGameState())
     val state: StateFlow<NewGameState> = mutableState
 
-    private var fetchJob: Job? = null
+    private var stationsJob: Job? = null
+    private var regionsJob: Job? = null
+
+    /** The area [NewGameState.regionLevels] were fetched for; the levels are fetched again for another area. */
+    private var levelsArea: PlayArea? = null
 
     init {
-        // Start the play area at the phone's location, unless the player has already chosen one.
+        // Start the circle at the phone's location, unless the player has already chosen one.
         viewModelScope.launch {
             val here = platform.currentLocation.filterNotNull().first()
             mutableState.update { it.withCenterIfUnset(here) }
@@ -95,7 +111,9 @@ class NewGameViewModel(
     }
 
     fun pickGame(game: BuiltInGame) {
-        mutableState.update { it.copy(game = game, error = null) }
+        // The fetched data belongs to the previous game's area.
+        mutableState.update { it.copy(game = game, error = null, stations = Load.Idle, regionLevels = Load.Idle, regions = Load.Idle) }
+        levelsArea = null
         refetch(immediately = true)
     }
 
@@ -103,19 +121,36 @@ class NewGameViewModel(
         val before = mutableState.value.hideAndSeek
         mutableState.update { it.copy(hideAndSeek = change(it.hideAndSeek)) }
         val after = mutableState.value.hideAndSeek
-        if (before.area != after.area || before.includeDistricts != after.includeDistricts) refetch()
+        when {
+            before.area.area != after.area.area -> {
+                refetch()
+            }
+
+            else -> {
+                if (before.stationKinds != after.stationKinds) refetchStations(immediately = false)
+                if (before.includeDistricts != after.includeDistricts || before.districtLevel != after.districtLevel) {
+                    refetchRegions(immediately = true)
+                }
+            }
+        }
     }
 
     fun updateClaimTheMap(change: (ClaimTheMapSettings) -> ClaimTheMapSettings) {
         val before = mutableState.value.claimTheMap
         mutableState.update { it.copy(claimTheMap = change(it.claimTheMap)) }
         val after = mutableState.value.claimTheMap
-        if (before.area != after.area || before.adminLevel != after.adminLevel) refetch()
+        when {
+            before.area.area != after.area.area -> refetch()
+            before.regionLevel != after.regionLevel -> refetchRegions(immediately = true)
+        }
     }
 
     fun updateBingo(change: (BingoSettings) -> BingoSettings) = mutableState.update { it.copy(bingo = change(it.bingo)) }
 
-    fun retry() = refetch(immediately = true)
+    fun retry() {
+        levelsArea = null
+        refetch(immediately = true)
+    }
 
     fun addTeam() = mutableState.update { it.copy(teams = TeamDrafts.add(it.teams)) }
 
@@ -146,49 +181,67 @@ class NewGameViewModel(
     }
 
     private fun refetch(immediately: Boolean = false) {
-        fetchJob?.cancel()
-        val current = mutableState.value
-        val area = current.area
-        val center = area?.center
-        if (current.game == null || area == null || center == null) return
-        fetchJob =
+        refetchStations(immediately)
+        refetchRegions(immediately)
+    }
+
+    private fun refetchStations(immediately: Boolean) {
+        stationsJob?.cancel()
+        if (mutableState.value.game != BuiltInGames.hideAndSeek) return
+        stationsJob =
             viewModelScope.launch {
-                // Wait for the player to stop dragging the radius before asking Overpass.
+                // Wait for the player to stop dragging the radius or tapping chips before asking.
                 if (!immediately) delay(FETCH_DELAY_MILLIS)
-                fetchFor(current, center, area.radiusMeters)
+                val current = mutableState.value
+                val area = current.area
+                val kinds = current.hideAndSeek.stationKinds
+                if (area == null) {
+                    mutableState.update { it.copy(stations = Load.Idle) }
+                } else if (kinds.isEmpty()) {
+                    // Nothing to ask for: the data source may read an empty set as "any".
+                    mutableState.update { it.copy(stations = Load.Loaded(emptyList())) }
+                } else {
+                    load({ copy(stations = it) }) { wayfare.geoData.stations(area, kinds) }
+                }
             }
     }
 
-    private suspend fun fetchFor(
-        current: NewGameState,
-        center: LatLon,
-        radius: Long,
-    ) = coroutineScope {
-        when (current.game) {
-            BuiltInGames.hideAndSeek -> {
-                launch { load({ copy(stations = it) }) { wayfare.geoData.stations(center, radius) } }
-                if (current.hideAndSeek.includeDistricts) {
-                    launch { load({ copy(districts = it) }) { wayfare.geoData.regions(center, radius, DISTRICT_LEVEL) } }
+    private fun refetchRegions(immediately: Boolean) {
+        regionsJob?.cancel()
+        if (!usesRegions(mutableState.value)) return
+        regionsJob =
+            viewModelScope.launch {
+                if (!immediately) delay(FETCH_DELAY_MILLIS)
+                val area = mutableState.value.area
+                if (area == null) {
+                    mutableState.update { it.copy(regionLevels = Load.Idle, regions = Load.Idle) }
+                    levelsArea = null
+                    return@launch
+                }
+                val levels = levelsFor(area) ?: return@launch
+                val level = mutableState.value.regionLevel
+                if (level == null) {
+                    // The area has no regions at any level.
+                    mutableState.update { it.copy(regions = Load.Loaded(emptyList())) }
+                } else {
+                    load({ copy(regions = it) }) { wayfare.geoData.regions(area, level) }
                 }
             }
+    }
 
-            BuiltInGames.claimTheMap -> {
-                launch {
-                    val level = current.claimTheMap.adminLevel
-                    load({ copy(regions = it) }) { wayfare.geoData.regions(center, radius, level) }
-                }
-            }
-
-            else -> {
-                Unit
-            }
-        }
+    /** The levels of [area], from the state if they were fetched for it, null if fetching them failed. */
+    private suspend fun levelsFor(area: PlayArea): List<RegionLevel>? {
+        val loaded = mutableState.value.regionLevels.valueOrNull
+        if (loaded != null && levelsArea == area) return loaded
+        val result = load({ copy(regionLevels = it) }) { wayfare.geoData.regionLevels(area) }
+        if (result is Load.Loaded) levelsArea = area else mutableState.update { it.copy(regions = Load.Idle) }
+        return result.valueOrNull
     }
 
     private suspend fun <T> load(
         store: NewGameState.(Load<T>) -> NewGameState,
         fetch: suspend () -> T,
-    ) {
+    ): Load<T> {
         mutableState.update { it.store(Load.Loading) }
         val result =
             try {
@@ -201,11 +254,19 @@ class NewGameViewModel(
                 Load.Failed("Could not load map data: ${e.message ?: "unknown error"}")
             }
         mutableState.update { it.store(result) }
+        return result
     }
 
     companion object {
         private const val FETCH_DELAY_MILLIS = 800L
-        private const val DISTRICT_LEVEL = 9
+
+        /** Whether the game being set up needs regions: claim the map always, hide and seek with districts. */
+        private fun usesRegions(state: NewGameState): Boolean =
+            when (state.game) {
+                BuiltInGames.hideAndSeek -> state.hideAndSeek.includeDistricts
+                BuiltInGames.claimTheMap -> true
+                else -> false
+            }
 
         /** The request that creates the game described by [state], or null if it is not ready. */
         internal fun requestOf(state: NewGameState): CreateGameRequest? {
@@ -222,16 +283,15 @@ class NewGameViewModel(
 
         private fun hideAndSeekParams(state: NewGameState) =
             state.hideAndSeek.let { settings ->
-                val center = settings.area.center
+                val area = state.area
                 val stations = state.stations.valueOrNull
-                if (center == null || stations == null) {
+                if (area == null || stations == null) {
                     null
                 } else {
                     GameSetup.hideAndSeek(
-                        center = center,
-                        radiusMeters = settings.area.radiusMeters,
+                        area = area,
                         stations = stations,
-                        districts = if (settings.includeDistricts) state.districts.valueOrNull.orEmpty() else emptyList(),
+                        districts = if (settings.includeDistricts) state.regions.valueOrNull.orEmpty() else emptyList(),
                         zoneRadiusMeters = settings.zoneRadiusMeters.toLong(),
                         hidingMinutes = settings.hidingMinutes.toLong(),
                     )
@@ -240,9 +300,9 @@ class NewGameViewModel(
 
         private fun claimTheMapParams(state: NewGameState) =
             state.claimTheMap.let { settings ->
-                val center = settings.area.center
+                val area = state.area
                 val regions = state.regions.valueOrNull
-                if (center == null || regions == null) null else GameSetup.claimTheMap(center, regions, settings.durationMinutes.toLong())
+                if (area == null || regions == null) null else GameSetup.claimTheMap(area, regions, settings.durationMinutes.toLong())
             }
 
         private fun bingoParams(state: NewGameState) =
@@ -260,5 +320,3 @@ private fun NewGameState.withCenterIfUnset(center: LatLon): NewGameState =
         hideAndSeek = hideAndSeek.copy(area = hideAndSeek.area.withCenterIfUnset(center)),
         claimTheMap = claimTheMap.copy(area = claimTheMap.area.withCenterIfUnset(center)),
     )
-
-private fun PlayArea.withCenterIfUnset(center: LatLon): PlayArea = if (this.center == null) copy(center = center) else this

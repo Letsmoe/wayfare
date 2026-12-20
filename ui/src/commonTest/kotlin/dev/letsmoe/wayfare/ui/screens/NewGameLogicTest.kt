@@ -5,7 +5,9 @@ import dev.letsmoe.wayfare.engine.table
 import dev.letsmoe.wayfare.engine.text
 import dev.letsmoe.wayfare.games.BuiltInGames
 import dev.letsmoe.wayfare.session.GeoData
+import dev.letsmoe.wayfare.session.PlayArea
 import dev.letsmoe.wayfare.session.Station
+import dev.letsmoe.wayfare.session.StationKind
 import dev.letsmoe.wayfare.session.model.LatLon
 import dev.letsmoe.wayfare.ui.preview.PreviewCenter
 import dev.letsmoe.wayfare.ui.preview.PreviewGeoData
@@ -16,7 +18,7 @@ import dev.letsmoe.wayfare.ui.screens.newgame.HideAndSeekSettings
 import dev.letsmoe.wayfare.ui.screens.newgame.Load
 import dev.letsmoe.wayfare.ui.screens.newgame.NewGameState
 import dev.letsmoe.wayfare.ui.screens.newgame.NewGameViewModel
-import dev.letsmoe.wayfare.ui.screens.newgame.PlayArea
+import dev.letsmoe.wayfare.ui.screens.newgame.PlayAreaDraft
 import dev.letsmoe.wayfare.ui.screens.newgame.TeamDrafts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -137,8 +139,8 @@ class NewGameViewModelTest {
             val geo =
                 object : GeoData by PreviewGeoData(latencyMillis = 0) {
                     override suspend fun stations(
-                        center: LatLon,
-                        radiusMeters: Long,
+                        area: PlayArea,
+                        kinds: Set<StationKind>,
                     ): List<Station> {
                         calls++
                         return emptyList()
@@ -149,7 +151,7 @@ class NewGameViewModelTest {
             viewModel.pickGame(BuiltInGames.hideAndSeek)
             advanceUntilIdle()
             val before = calls
-            for (km in 6..12) viewModel.updateHideAndSeek { it.copy(area = it.area.copy(radiusKm = km)) }
+            for (index in 4..9) viewModel.updateHideAndSeek { it.copy(area = it.area.copy(radiusIndex = index)) }
             advanceUntilIdle()
             assertEquals(before + 1, calls)
         }
@@ -177,7 +179,7 @@ class CreateRequestTest {
         val state =
             NewGameState(
                 game = BuiltInGames.hideAndSeek,
-                hideAndSeek = HideAndSeekSettings(PlayArea(PreviewCenter, 5), hidingMinutes = 20, zoneRadiusMeters = 400),
+                hideAndSeek = HideAndSeekSettings(PlayAreaDraft(center = PreviewCenter), hidingMinutes = 20, zoneRadiusMeters = 400),
                 stations = Load.Loaded(stations),
             )
         val request = assertNotNull(NewGameViewModel.requestOf(state))
@@ -191,7 +193,7 @@ class CreateRequestTest {
 
     @Test
     fun hideAndSeekWaitsForStations() {
-        val state = NewGameState(game = BuiltInGames.hideAndSeek, hideAndSeek = HideAndSeekSettings(PlayArea(PreviewCenter, 5)))
+        val state = NewGameState(game = BuiltInGames.hideAndSeek, hideAndSeek = HideAndSeekSettings(PlayAreaDraft(center = PreviewCenter)))
         assertNull(NewGameViewModel.requestOf(state))
         assertFalse(state.canContinue)
     }

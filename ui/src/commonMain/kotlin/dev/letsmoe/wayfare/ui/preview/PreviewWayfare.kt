@@ -9,9 +9,12 @@ import dev.letsmoe.wayfare.session.GameSummary
 import dev.letsmoe.wayfare.session.GeoData
 import dev.letsmoe.wayfare.session.InvalidInviteException
 import dev.letsmoe.wayfare.session.InviteLinks
+import dev.letsmoe.wayfare.session.PlayArea
 import dev.letsmoe.wayfare.session.Profile
 import dev.letsmoe.wayfare.session.Region
+import dev.letsmoe.wayfare.session.RegionLevel
 import dev.letsmoe.wayfare.session.Station
+import dev.letsmoe.wayfare.session.StationKind
 import dev.letsmoe.wayfare.session.TeamDraft
 import dev.letsmoe.wayfare.session.Wayfare
 import dev.letsmoe.wayfare.session.model.ActionSpec
@@ -32,7 +35,7 @@ import kotlinx.coroutines.flow.update
  * engine, a network or a phone. Nothing here runs rules: actions are only recorded.
  *
  * @param name the player's name; blank shows the first-run screen.
- * @param geoData where the new-game screens get stations and districts from.
+ * @param geoData where the new-game screens get stations and regions from.
  */
 class PreviewWayfare(
     name: String = "Ana",
@@ -180,31 +183,46 @@ class PreviewSession(
 }
 
 /**
- * Stations and districts around [PreviewCenter]. Takes a moment, like the real thing, and can be
- * told to fail so the error and retry UI can be seen.
+ * Stations and regions around the centre of the asked-for area. Takes a moment, like the real
+ * thing, and can be told to fail so the error and retry UI can be seen.
  */
 class PreviewGeoData(
     private val latencyMillis: Long = 300,
 ) : GeoData {
-    /** The next this-many calls fail, like a busy Overpass instance. */
+    /** The next this-many calls fail, like a busy server. */
     var failures: Int = 0
 
+    /** The calls so far, as `stations: Rail, Tram` or `regions: 9`, for tests. */
+    val calls = mutableListOf<String>()
+
     override suspend fun stations(
-        center: LatLon,
-        radiusMeters: Long,
+        area: PlayArea,
+        kinds: Set<StationKind>,
     ): List<Station> {
+        calls += "stations: ${kinds.joinToString { it.name }}"
         simulate()
-        return (0 until STATION_COUNT).map { i ->
-            Station("s$i", "Station $i", LatLon(center.latE6 + (i - 4) * 1_200L, center.lonE6 + (i % 3 - 1) * 2_500L))
-        }
+        val center = area.center
+        // Every other station is a tram stop, the rest are rail, so the kind filter has an effect.
+        return (0 until STATION_COUNT)
+            .map { i ->
+                val stationKinds = if (i % 2 == 0) setOf(StationKind.Rail) else setOf(StationKind.Tram)
+                Station("s$i", "Station $i", LatLon(center.latE6 + (i - 4) * 1_200L, center.lonE6 + (i % 3 - 1) * 2_500L), stationKinds)
+            }.filter { station -> station.kinds.any { it in kinds } }
+    }
+
+    override suspend fun regionLevels(area: PlayArea): List<RegionLevel> {
+        calls += "levels"
+        simulate()
+        return listOf(RegionLevel(4, "States"), RegionLevel(9, "Districts"), RegionLevel(10, "City districts"))
     }
 
     override suspend fun regions(
-        center: LatLon,
-        radiusMeters: Long,
-        adminLevel: Int,
+        area: PlayArea,
+        level: Int,
     ): List<Region> {
+        calls += "regions: $level"
         simulate()
+        val center = area.center
         return (0 until REGION_COUNT).map { i ->
             val west = center.lonE6 + (i - 1) * 8_000L - 4_000
             val ring =
@@ -214,7 +232,7 @@ class PreviewGeoData(
                     LatLon(center.latE6 + 5_000, west + 7_000),
                     LatLon(center.latE6 + 5_000, west),
                 )
-            Region("r$i", "District $i", listOf(ring))
+            Region("r$level-$i", "Region $i", listOf(ring))
         }
     }
 

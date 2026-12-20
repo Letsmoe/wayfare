@@ -1,7 +1,7 @@
 package dev.letsmoe.wayfare.ui.map
 
 import androidx.compose.ui.graphics.Color
-import dev.letsmoe.wayfare.session.GameSetup
+import dev.letsmoe.wayfare.session.PlayArea
 import dev.letsmoe.wayfare.session.model.GameScreen
 import dev.letsmoe.wayfare.session.model.LatLon
 import dev.letsmoe.wayfare.session.model.Marker
@@ -39,7 +39,7 @@ private fun zoneShape(
 ): MapShape =
     when (zone) {
         is Zone.Circle -> {
-            MapShape(zone.id, listOf(GameSetup.circle(zone.center, zone.radiusMeters)), toneColor(zone.tone), zone.label)
+            MapShape(zone.id, PlayArea.circle(zone.center, zone.radiusMeters).rings, toneColor(zone.tone), zone.label)
         }
 
         is Zone.Area -> {

@@ -1,5 +1,5 @@
 {
-  "_comment": "Countries the monthly geodata build publishes. region_levels are OSM admin_level values offered as regions, with a label for the app; see https://wiki.openstreetmap.org/wiki/Tag:boundary=administrative extracts are tried in order (Geofabrik, then the OpenStreetMap France mirror).",
+  "_comment": "Countries the monthly geodata build publishes. region_levels are OSM admin_level values offered as regions, with a label for the app; see https://wiki.openstreetmap.org/wiki/Tag:boundary=administrative. Extracts are tried in order (Geofabrik, then the OpenStreetMap France mirror).",
   "countries": [
     {
       "code": "de",

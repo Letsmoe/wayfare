@@ -25,7 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import dev.letsmoe.wayfare.session.GameSetup
+import dev.letsmoe.wayfare.session.PlayArea
 import dev.letsmoe.wayfare.session.model.LatLon
 import dev.letsmoe.wayfare.ui.components.PrimaryButton
 import dev.letsmoe.wayfare.ui.components.SecondaryButton
@@ -80,7 +80,7 @@ private fun pickerScene(
 ): MapScene {
     if (picked == null) return base
     val circle =
-        radiusMeters?.let { listOf(MapShape("picker-area", listOf(GameSetup.circle(picked, it)), Ink)) }.orEmpty()
+        radiusMeters?.let { listOf(MapShape("picker-area", PlayArea.circle(picked, it).rings, Ink)) }.orEmpty()
     return MapScene(base.shapes + circle, base.points + MapPoint(picked, Ink, null, PointStyle.Marker))
 }
 

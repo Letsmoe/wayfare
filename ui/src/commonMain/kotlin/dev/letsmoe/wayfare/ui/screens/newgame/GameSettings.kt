@@ -1,40 +1,36 @@
 package dev.letsmoe.wayfare.ui.screens.newgame
 
-import dev.letsmoe.wayfare.session.model.LatLon
+import dev.letsmoe.wayfare.session.StationKind
 
-/** How big a play area can be chosen, in kilometres. */
-val RadiusRangeKm: IntRange = 1..30
-
-/** Where a game is played: a centre and a radius. The centre is null until it is known. */
-data class PlayArea(
-    val center: LatLon? = null,
-    val radiusKm: Int = 5,
-) {
-    val radiusMeters: Long get() = radiusKm * METERS_PER_KM
-}
-
-private const val METERS_PER_KM = 1_000L
+/** The hiding zone radii, in meters; a big game on a country needs zones of several kilometres. */
+val ZoneRadiusMeters = StepScale(listOf(200, 300, 400, 500, 750, 1_000, 1_500, 2_000, 3_000, 4_000, 5_000))
 
 data class HideAndSeekSettings(
-    val area: PlayArea = PlayArea(),
+    val area: PlayAreaDraft = PlayAreaDraft(),
+    /** What the player chose; null follows [StationKind.suggestedFor] the area as it changes. */
+    val chosenKinds: Set<StationKind>? = null,
     val includeDistricts: Boolean = false,
+    /** The district level the player chose; null takes [RegionLevels.default]. */
+    val districtLevel: Int? = null,
     val hidingMinutes: Int = 30,
     val zoneRadiusMeters: Int = 500,
 ) {
+    /** The station kinds that count as hiding spots. */
+    val stationKinds: Set<StationKind>
+        get() = chosenKinds ?: area.area?.let(StationKind::suggestedFor).orEmpty()
+
     companion object {
         val HidingMinutes: IntRange = 10..90
-        val ZoneRadius: IntRange = 200..1_500
     }
 }
 
 data class ClaimTheMapSettings(
-    val area: PlayArea = PlayArea(),
-    /** OSM administrative level: 9 for large districts, 10 for small neighbourhoods. */
-    val adminLevel: Int = 9,
+    val area: PlayAreaDraft = PlayAreaDraft(),
+    /** The region level the player chose; null takes [RegionLevels.default]. */
+    val regionLevel: Int? = null,
     val durationMinutes: Int = 240,
 ) {
     companion object {
-        val AdminLevels: List<Int> = listOf(9, 10)
         val Duration: IntRange = 30..480
     }
 }

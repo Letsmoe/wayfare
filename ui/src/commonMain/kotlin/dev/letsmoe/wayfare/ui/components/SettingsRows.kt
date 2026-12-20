@@ -148,3 +148,45 @@ fun SettingsSliderRow(
         )
     }
 }
+
+/**
+ * A setting picked from a short list of values on a slider with one stop per value, for sizes
+ * that range too widely for a linear slider. [stepCount] values are numbered from 0; the slider
+ * reports the index of the stop, and [valueLabel] shows the current value, e.g. `50 km`.
+ */
+@Composable
+fun SettingsStepSliderRow(
+    title: String,
+    index: Int,
+    stepCount: Int,
+    valueLabel: String,
+    onIndexChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(text = title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            Text(
+                text = valueLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                color = WayfareTheme.colors.textMuted,
+                textAlign = TextAlign.End,
+                modifier = Modifier.widthIn(min = 40.dp),
+            )
+        }
+        val state =
+            rememberSliderState(
+                value = index.toFloat(),
+                steps = maxOf(stepCount - 2, 0),
+                trackRange = 0f..maxOf(stepCount - 1, 1).toFloat(),
+            )
+        Slider(
+            state = state,
+            onValueChange = {
+                state.value = it
+                onIndexChange(it.roundToInt())
+            },
+            colors = wayfareSliderColors(),
+        )
+    }
+}

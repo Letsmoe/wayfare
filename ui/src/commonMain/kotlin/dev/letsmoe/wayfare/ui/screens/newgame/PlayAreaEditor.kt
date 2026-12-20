@@ -20,8 +20,10 @@ import dev.letsmoe.wayfare.session.model.LatLon
 import dev.letsmoe.wayfare.ui.components.ErrorBlock
 import dev.letsmoe.wayfare.ui.components.LoadingBlock
 import dev.letsmoe.wayfare.ui.components.SecondaryButton
-import dev.letsmoe.wayfare.ui.components.SettingsSliderRow
+import dev.letsmoe.wayfare.ui.components.SegmentedChoice
+import dev.letsmoe.wayfare.ui.components.SettingsStepSliderRow
 import dev.letsmoe.wayfare.ui.components.SurfaceCard
+import dev.letsmoe.wayfare.ui.format.formatAcross
 import dev.letsmoe.wayfare.ui.icons.WayfareIcons
 import dev.letsmoe.wayfare.ui.map.GameMap
 import dev.letsmoe.wayfare.ui.map.MapScene
@@ -31,68 +33,123 @@ import dev.letsmoe.wayfare.ui.theme.WayfareTheme
 private val PreviewHeight = 220.dp
 
 /**
- * Choosing where the game is played: a map preview of the area and what was found in it, a button
- * to set the centre on a bigger map, and the radius.
- *
- * @param status shows what is going on with the data fetched for the area (see [LoadStatus]).
+ * Choosing where the game is played, shared by the games that have a play area: a circle (centre
+ * and radius) or an outline drawn corner by corner on a full-screen map. An inline map shows the
+ * result with what was found in it ([scene]) and how big it is.
  */
 @Composable
 fun PlayAreaEditor(
-    area: PlayArea,
+    draft: PlayAreaDraft,
     scene: MapScene,
     myLocation: LatLon?,
-    onAreaChange: (PlayArea) -> Unit,
+    onDraftChange: (PlayAreaDraft) -> Unit,
     modifier: Modifier = Modifier,
-    status: @Composable () -> Unit,
 ) {
-    var picking by remember { mutableStateOf(false) }
+    var pickingCenter by remember { mutableStateOf(false) }
+    var drawing by remember { mutableStateOf(false) }
     SurfaceCard(modifier) {
         Text("Play area", style = MaterialTheme.typography.titleMedium)
         Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (area.center == null) {
-                Text(
-                    "Your location is not known yet. Choose the centre of the play area on the map.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = WayfareTheme.colors.textMuted,
-                )
-            } else {
-                GameMap(
-                    scene = scene,
-                    modifier = Modifier.fillMaxWidth().height(PreviewHeight).clip(RoundedCornerShape(14.dp)),
-                    interactive = false,
-                    fitKey = area,
-                )
+            SegmentedChoice(
+                options = AreaMode.entries.map { it.label },
+                selectedIndex = draft.mode.ordinal,
+                onSelect = { index ->
+                    val mode = AreaMode.entries[index]
+                    onDraftChange(draft.copy(mode = mode))
+                    // Nothing to see in draw mode until there is an outline: go straight to drawing it.
+                    if (mode == AreaMode.Draw && draft.outline.corners.isEmpty()) drawing = true
+                },
+            )
+            AreaPreview(draft, scene)
+            when (draft.mode) {
+                AreaMode.Circle -> {
+                    CircleControls(draft, onDraftChange, onMoveCenter = { pickingCenter = true })
+                }
+
+                AreaMode.Draw -> {
+                    SecondaryButton(
+                        text = if (draft.outline.isComplete) "Edit outline" else "Draw on map",
+                        onClick = { drawing = true },
+                        icon = WayfareIcons.Edit,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
-            SecondaryButton(
-                text = if (area.center == null) "Choose centre on map" else "Move centre",
-                onClick = { picking = true },
-                icon = WayfareIcons.Pin,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            SettingsSliderRow(
-                title = "Radius",
-                value = area.radiusKm,
-                valueRange = RadiusRangeKm,
-                valueLabel = "${area.radiusKm} km",
-                onValueChange = { onAreaChange(area.copy(radiusKm = it)) },
-            )
-            status()
         }
     }
-    if (picking) {
+    if (pickingCenter) {
         PointPickerDialog(
             title = "Centre of the play area",
-            initial = area.center ?: myLocation,
-            previewRadiusMeters = area.radiusMeters,
+            initial = draft.center ?: myLocation,
+            previewRadiusMeters = draft.radiusMeters,
             myLocation = myLocation,
             onConfirm = {
-                onAreaChange(area.copy(center = it))
-                picking = false
+                onDraftChange(draft.copy(center = it))
+                pickingCenter = false
             },
-            onDismiss = { picking = false },
+            onDismiss = { pickingCenter = false },
+        )
+    }
+    if (drawing) {
+        OutlineDrawDialog(
+            start = draft.outline,
+            fallbackCenter = draft.center,
+            myLocation = myLocation,
+            onDone = {
+                onDraftChange(draft.copy(mode = AreaMode.Draw, outline = it))
+                drawing = false
+            },
+            onDismiss = { drawing = false },
         )
     }
 }
+
+/** The inline map of the finished area and how big it is, or a hint what to do while there is none. */
+@Composable
+private fun AreaPreview(
+    draft: PlayAreaDraft,
+    scene: MapScene,
+) {
+    val area = draft.area
+    if (area == null) {
+        Text(emptyHint(draft.mode), style = MaterialTheme.typography.bodyMedium, color = WayfareTheme.colors.textMuted)
+        return
+    }
+    GameMap(
+        scene = scene,
+        modifier = Modifier.fillMaxWidth().height(PreviewHeight).clip(RoundedCornerShape(14.dp)),
+        interactive = false,
+        fitKey = area,
+    )
+    Text(formatAcross(area.spanMeters), style = MaterialTheme.typography.bodyMedium, color = WayfareTheme.colors.textMuted)
+}
+
+@Composable
+private fun CircleControls(
+    draft: PlayAreaDraft,
+    onDraftChange: (PlayAreaDraft) -> Unit,
+    onMoveCenter: () -> Unit,
+) {
+    SecondaryButton(
+        text = if (draft.center == null) "Choose centre on map" else "Move centre",
+        onClick = onMoveCenter,
+        icon = WayfareIcons.Pin,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    SettingsStepSliderRow(
+        title = "Radius",
+        index = draft.radiusIndex,
+        stepCount = RadiusKm.values.size,
+        valueLabel = "${draft.radiusKm} km",
+        onIndexChange = { onDraftChange(draft.copy(radiusIndex = it)) },
+    )
+}
+
+private fun emptyHint(mode: AreaMode): String =
+    when (mode) {
+        AreaMode.Circle -> "Your location is not known yet. Choose the centre of the play area on the map."
+        AreaMode.Draw -> "Draw the outline of the play area on the map: tap its corners one after another."
+    }
 
 /**
  * One line (or block) about fetched data: a spinner while loading, an error with a retry button,
